@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+config.json
+*.jsonl
+.import-*
+.pytest_cache/

@@ -1,0 +1,8 @@
+{
+  "card_uuid": "REPLACE-WITH-YOUR-CARD-UUID",
+  "destination": "~/Pictures/CameraArchive",
+  "source_subdirectory": "DCIM",
+  "extensions": [".jpg", ".jpeg", ".arw"],
+  "remove_originals": false,
+  "reserve_bytes": 1073741824
+}
