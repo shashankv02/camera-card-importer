@@ -4,5 +4,6 @@
   "source_subdirectory": "DCIM",
   "extensions": [".jpg", ".jpeg", ".arw"],
   "remove_originals": false,
-  "reserve_bytes": 1073741824
+  "reserve_bytes": 1073741824,
+  "source_path": null
 }

@@ -151,10 +151,37 @@ class ImportTests(unittest.TestCase):
     def test_config_validation(self):
         path=self.root/'config.json';good={'card_uuid':'x','destination':str(self.root/'archive')}
         for field,value in [('remove_originals','false'),('source_subdirectory','../'),('reserve_bytes',-1),
-                            ('destination','relative'),('extensions',['.exe']),('unknown',True)]:
+                            ('destination','relative'),('extensions',['.exe']),('unknown',True),
+                            ('source_path',''),('source_path',5)]:
             path.write_text(json.dumps({**good,field:value}))
             with self.assertRaises(ValueError):Config.load(path)
         path.write_text(json.dumps(good));self.assertFalse(Config.load(path).remove_originals)
+
+    def test_source_path_folder_import(self):
+        # Folder-source mode: import from an explicit directory, no card scan.
+        source=self.root/'staging';source.mkdir()
+        self.photo(source/'DSC0001.JPG')
+        config=Config('TEST',self.root/'archive',source_path=str(source),remove_originals=True,reserve_bytes=0)
+        self.assertEqual(self.run_import_with(config,True),0)
+        self.assertFalse((source/'DSC0001.JPG').exists())
+        self.assertTrue((self.root/'archive/2024/2024-02-03/DSC0001.JPG').exists())
+
+    def test_source_path_missing_directory_is_noop(self):
+        config=Config('TEST',self.root/'archive',source_path=str(self.root/'missing'),
+                      remove_originals=True,reserve_bytes=0)
+        self.assertEqual(self.run_import_with(config,True),0)
+        self.assertFalse(self.config.destination.exists())
+
+    def test_source_path_overlapping_destination_refused(self):
+        source=self.root/'staging';source.mkdir()
+        config=Config('TEST',source,source_path=str(source),reserve_bytes=0)
+        with self.assertRaises(ValueError):
+            self.run_import_with(config,True)
+
+    def run_import_with(self,config,execute):
+        with patch.object(cli,'find_card',side_effect=AssertionError('folder mode must not scan for cards')), \
+             contextlib.redirect_stdout(io.StringIO()):
+            return cli.import_card(config,execute)
 
     def test_service_quoting_and_interval(self):
         service,timer=unit_text(Path('/tmp/a b%$c/config.json'),30,'/opt/venv/bin/python')

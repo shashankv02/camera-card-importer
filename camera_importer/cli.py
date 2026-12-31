@@ -18,12 +18,21 @@ DEFAULT_CONFIG = Path.home() / ".config/camera-card-importer/config.json"
 
 def import_card(config: Config, execute: bool, progress=None) -> int:
     progress = progress or Progress()
-    card = find_card(config.card_uuid)
-    if card is None:
-        if execute:
-            progress.update(state='waiting', current_file='', phase='', error='')
-        print("Configured card is not mounted; nothing to import.", flush=True)
-        return 0
+    if config.source_path:
+        # Folder-source mode: no card scan; the source directory is explicit.
+        card = Path(config.source_path).expanduser()
+        if not card.is_dir():
+            if execute:
+                progress.update(state='waiting', current_file='', phase='', error='')
+            print(f"Source directory is not present; nothing to import: {card}", flush=True)
+            return 0
+    else:
+        card = find_card(config.card_uuid)
+        if card is None:
+            if execute:
+                progress.update(state='waiting', current_file='', phase='', error='')
+            print("Configured card is not mounted; nothing to import.", flush=True)
+            return 0
     source = source_directory(card, config)
     if not execute:
         dates = {}

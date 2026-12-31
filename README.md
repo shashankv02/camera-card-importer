@@ -59,9 +59,12 @@ Edit that file and replace `REPLACE-WITH-YOUR-CARD-UUID`. Set `destination` to a
   "source_subdirectory": "DCIM",
   "extensions": [".jpg", ".jpeg", ".arw"],
   "remove_originals": false,
-  "reserve_bytes": 1073741824
+  "reserve_bytes": 1073741824,
+  "source_path": null
 }
 ```
+
+Set `"source_path"` to an absolute (or `~/`) directory to import from a folder instead of scanning for a card by UUID — for example an iPhone staging share copied in over SMB. In folder mode `card_uuid` is still required by the schema but ignored; the importer never runs `lsblk`. Source and destination must not overlap, hidden files and symlinks are still skipped, and `remove_originals` deletes the staged files after each verified import.
 
 Keep `remove_originals` false to retain the card's photos. Set it to true for a verified move: the original is deleted only after the destination is flushed to disk, both copies are checked, and verification is logged. There is no additional interactive prompt during an automatic import.
 

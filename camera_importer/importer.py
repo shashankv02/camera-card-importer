@@ -25,6 +25,7 @@ class Config:
     extensions: tuple[str, ...] = (".jpg", ".jpeg", ".arw")
     remove_originals: bool = False
     reserve_bytes: int = 1024**3
+    source_path: str | None = None
 
     @classmethod
     def load(cls, path: Path) -> Config:
@@ -44,6 +45,11 @@ class Config:
         if (not isinstance(subdir, str) or not subdir or Path(subdir).is_absolute()
                 or ".." in Path(subdir).parts or subdir == "."):
             raise ValueError("source_subdirectory must be a relative directory without ..")
+        source_path = data.get("source_path")
+        if source_path is not None:
+            if not isinstance(source_path, str) or not source_path.strip():
+                raise ValueError("source_path must be a non-empty string or absent")
+            source_path = str(Path(source_path).expanduser())
         extensions = data.get("extensions", [".jpg", ".jpeg", ".arw"])
         if not isinstance(extensions, list) or not extensions or any(
             not isinstance(e, str) or e.lower() not in SUPPORTED for e in extensions
@@ -56,7 +62,7 @@ class Config:
         if type(reserve) is not int or reserve < 0:
             raise ValueError("reserve_bytes must be a nonnegative integer")
         return cls(data["card_uuid"].strip(), destination, subdir,
-                   tuple(e.lower() for e in extensions), remove, reserve)
+                   tuple(e.lower() for e in extensions), remove, reserve, source_path)
 
 
 def find_card(uuid: str) -> Path | None:
@@ -80,6 +86,19 @@ def find_card(uuid: str) -> Path | None:
 
 
 def source_directory(card: Path, config: Config) -> Path:
+    if config.source_path:
+        # Folder-source mode: import from an explicit directory (e.g. an iPhone
+        # staging share) instead of scanning for a card by UUID.
+        source = Path(config.source_path).expanduser()
+        if not source.is_absolute():
+            raise ValueError("source_path must be absolute or begin with ~/")
+        source = source.resolve()
+        destination = config.destination.resolve()
+        if destination.is_relative_to(source) or source.is_relative_to(destination):
+            raise ValueError("Source and destination directories must not overlap")
+        if not source.is_dir():
+            raise ValueError(f"Source directory does not exist: {source}")
+        return source
     card = card.resolve(strict=True)
     source = card / config.source_subdirectory
     # Do not follow a substituted camera folder or import back into the card.
