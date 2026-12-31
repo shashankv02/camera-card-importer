@@ -10,6 +10,7 @@ from .progress import Progress, presentation, status_path
 
 SERVICE = 'camera-card-importer.service'
 TIMER = 'camera-card-importer.timer'
+STAGING_TIMER = 'camera-staging-import.timer'
 
 
 def control(action):
@@ -27,11 +28,14 @@ def control(action):
 
 def unit_states():
     states = []
-    for unit in (SERVICE, TIMER):
+    for unit in (SERVICE, TIMER, STAGING_TIMER):
         result = subprocess.run(['systemctl', '--user', 'show', unit, '--property=ActiveState', '--value'],
                                 check=True, capture_output=True, text=True, timeout=5)
         states.append(result.stdout.strip())
-    return states[0] in {'active', 'activating'}, states[1] == 'active'
+    # The indicator watches the card feed, but the staging timer drives the
+    # iPhone/MacBook inbox; treat either feed being live as 'active'.
+    return (states[0] in {'active', 'activating'}
+            or states[2] in {'active', 'activating'}), states[1] == 'active'
 
 
 def run_indicator(config, config_path):
