@@ -340,11 +340,14 @@ class ReviewWindow:
                 failed.append(f'{path.name}: {error.message}')
             except OSError as error:
                 failed.append(f'{path.name}: {error}')
-        # Reconcile the index so deleted files leave every view and their thumbs go too.
-        try:
-            scan(self.config, self.store)
-        except Exception:
-            pass
+        # Reconcile the index in the background: a full rescan would freeze the UI.
+        def rescan():
+            try:
+                scan(self.config, self.store)
+            except Exception:
+                pass
+            GLib.idle_add(self.reload)
+        self.pool.submit(rescan)
         self.state.clear()
         self.page = 0
         self.reload()
