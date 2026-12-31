@@ -1,4 +1,4 @@
-"""GTK photo review: scores and reversible labels only, never photo mutations."""
+"""GTK photo review: sharpness screening, saved decisions, and explicit user-initiated deletion."""
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -29,13 +29,15 @@ def run_review(config):
             self.groups = []
             self.selected = None
             self.page = 0
+            self.ticked = set()
+            self.suppress = False
             self.window = Gtk.ApplicationWindow(application=app, title='Photo Review — Camera Card Importer')
             self.window.set_default_size(1120, 760)
             self.window.set_border_width(16)
             self.window.connect('delete-event', self.close)
             outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
             self.window.add(outer)
-            note = Gtk.Label(label='Review only • Photos stay untouched. Keep and Flag save labels, not file changes.', xalign=0)
+            note = Gtk.Label(label='Review • Photos stay untouched until you press Delete files… (default moves them to Trash). Tick photos to act on many at once.', xalign=0)
             outer.pack_start(note, False, False, 0)
             tools = Gtk.Box(spacing=10)
             self.scan_button = Gtk.Button(label='Scan archive')
@@ -52,7 +54,23 @@ def run_review(config):
             for widget in (self.scan_button, self.cancel_button, self.filter,
                            Gtk.Label(label='Flag scores below:'), self.threshold):
                 tools.pack_start(widget, False, False, 0)
+            self.tick_all = Gtk.Button(label='Tick visible')
+            self.tick_all.connect('clicked', lambda *_: self.set_visible_checked(set(self.ticked.keys()) | self.visible_keys()))
+            self.tick_all.set_tooltip_text('Tick every photo on the current page; then use Mark keep / Flag / Remove on all of them at once')
+            tools.pack_start(self.tick_all, False, False, 0)
             outer.pack_start(tools, False, False, 0)
+            actions = Gtk.Box(spacing=8)
+            self.action_buttons = []
+            for title, decision in (('Mark keep', 'keep'), ('Flag for review', 'flagged'),
+                                    ('Hide from list', 'removed'), ('Delete files…', 'delete'),
+                                    ('Reset decision', 'unreviewed')):
+                button = Gtk.Button(label=title)
+                button.connect('clicked', lambda widget, value=decision: self.decide(value))
+                actions.pack_start(button, False, False, 0); self.action_buttons.append(button)
+            self.open_button = Gtk.Button(label='Open original')
+            self.open_button.connect('clicked', self.open_original)
+            actions.pack_start(self.open_button, False, False, 0)
+            outer.pack_start(actions, False, False, 0)
             self.progress = Gtk.ProgressBar(show_text=True)
             self.progress.set_text('Ready — scan new or changed photos')
             outer.pack_start(self.progress, False, False, 0)
@@ -61,8 +79,11 @@ def run_review(config):
             pane = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
             outer.pack_start(pane, True, True, 0)
             left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-            self.model = Gtk.ListStore(GdkPixbuf.Pixbuf, str, str, str, str)
+            self.model = Gtk.ListStore(GdkPixbuf.Pixbuf, str, bool, str, str, str, str)
             self.tree = Gtk.TreeView(model=self.model)
+            check = Gtk.CellRendererToggle()
+            check.connect('toggled', self.toggled)
+            self.tree.append_column(Gtk.TreeViewColumn('✓', check, active=2))
             self.tree.append_column(Gtk.TreeViewColumn('', Gtk.CellRendererPixbuf(), pixbuf=0))
             for index, title in ((1, 'Photo / pair'), (2, 'Score'), (3, 'Decision')):
                 cell = Gtk.CellRendererText()
@@ -89,14 +110,6 @@ def run_review(config):
             self.details = Gtk.Label(xalign=0, wrap=True, selectable=True)
             right.pack_start(self.details, False, False, 0)
             actions = Gtk.Box(spacing=8)
-            self.action_buttons = []
-            for title, decision in (('Mark keep', 'keep'), ('Flag for review', 'flagged'), ('Reset decision', 'unreviewed')):
-                button = Gtk.Button(label=title)
-                button.connect('clicked', lambda widget, value=decision: self.decide(value))
-                actions.pack_start(button, False, False, 0);self.action_buttons.append(button)
-            self.open_button = Gtk.Button(label='Open original')
-            self.open_button.connect('clicked', self.open_original)
-            actions.pack_start(self.open_button, False, False, 0)
             right.pack_end(actions, False, False, 0)
             pane.pack2(right, resize=True, shrink=True)
             pane.set_position(470)
@@ -115,6 +128,7 @@ def run_review(config):
             return False
 
         def filters_changed(self, *_):
+            self.ticked.clear()
             self.page = 0
             self.store.threshold(self.threshold.get_value())
             self.reload()
@@ -122,13 +136,42 @@ def run_review(config):
         def change_page(self, direction):
             self.page += direction;self.reload()
 
-        def reload(self):
+        def visible_keys(self):
+            """Keys of every row on the current page."""
+            return {self.model[it][6] for it in self.model if self.model[it][6]}
+
+        def set_visible_checked(self, keys):
+            """Tick rows without rebuilding the list, so scroll position is kept."""
+            self.suppress = True
+            for row in self.ticked.values():
+                if isinstance(row, Gtk.TreeRowReference) and row.get_path():
+                    row.set_value(2, False)
+            self.ticked = {}
+            for key in keys:
+                path = self.key_path(key)
+                if path:
+                    self.ticked[key] = Gtk.TreeRowReference.new(self.model, path)
+                    self.model[path][2] = True
+            self.suppress = False
+
+        def key_path(self, key):
+            it = self.model.get_iter_first()
+            while it is not None:
+                if self.model[it][6] == key:
+                    return self.model.get_path(it)
+                it = self.model.iter_next(it)
+            return None
+
+        def reload(self, select_key=None):
             mode = ('candidates', 'all', 'flagged', 'errors')[self.filter.get_active()]
             rows = self.store.rows()
             self.groups = grouped(rows, self.threshold.get_value(), mode)
             pages = max(1, (len(self.groups)+self.PAGE-1)//self.PAGE)
             self.page = max(0, min(self.page, pages-1))
-            self.model.clear();self.selected = None;self.picture.clear();self.details.set_text('Select a photo to review its score and preview.')
+            self.suppress = True
+            self.ticked = {}
+            self.model.clear(); self.selected = None; self.picture.clear()
+            self.details.set_text('Select a photo to review its score and preview.')
             for group in self.groups[self.page*self.PAGE:(self.page+1)*self.PAGE]:
                 member = group['members'][0];pixbuf = None
                 if member['thumbnail']:
@@ -136,13 +179,25 @@ def run_review(config):
                     except GLib.Error:pass
                 name = Path(group['key']).name
                 if len(group['members']) > 1:name += f" ({len(group['members'])} files)"
-                self.model.append([pixbuf,name,'—' if group['score'] is None else f"{group['score']:.1f}",group['decision'],group['key']])
+                row = [pixbuf,name,False,'—' if group['score'] is None else f"{group['score']:.1f}",group['decision'],'',group['key']]
+                path = self.model.append(row)
+                if self.ticked.get(group['key']):
+                    row[2] = True
+                    self.ticked[group['key']] = Gtk.TreeRowReference.new(self.model, path)
+            self.suppress = False
             errors = sum(bool(row['error']) for row in rows)
             self.summary.set_text(f'{len(rows)} files indexed • {len(self.groups)} matching photos/pairs • {errors} scan errors')
             self.page_label.set_text(f'Page {self.page+1} of {pages}')
             self.prev.set_sensitive(self.page > 0);self.next.set_sensitive(self.page+1 < pages)
             for button in self.action_buttons + [self.open_button]:button.set_sensitive(False)
-            if len(self.model):self.tree.get_selection().select_path(Gtk.TreePath.new_first())
+            target = None
+            if select_key:
+                target = self.key_path(select_key)
+            if target is None and len(self.model):
+                target = Gtk.TreePath.new_first()
+            if target is not None:
+                self.tree.get_selection().select_path(target)
+                self.tree.scroll_to_point(target)
             else:
                 self.members.remove_all()
                 self.details.set_text('No matching photos. Scan the archive, change the filter, or adjust the threshold.')
@@ -150,8 +205,9 @@ def run_review(config):
         def selection_changed(self, selection):
             model, it = selection.get_selected()
             if it is None:return
-            key = model[it][4]
-            self.selected = next(g for g in self.groups if g['key'] == key)
+            key = model[it][6]
+            self.selected = next((g for g in self.groups if g['key'] == key), None)
+            if self.selected is None:return
             self.members.remove_all()
             for member in self.selected['members']:self.members.append_text(Path(member['path']).name)
             self.members.set_active(0)
@@ -170,10 +226,98 @@ def run_review(config):
             suffix = '\n'+member['error'] if member['error'] else ''
             self.details.set_text(f"{member['path']}\nSharpness score: {score} • {member['decision']}\nLabels apply to all files in this RAW/JPEG pair.{suffix}")
 
+        def toggled(self, cell, path):
+            key = self.model[path][6]
+            reference = Gtk.TreeRowReference.new(self.model, path)
+            if key in self.ticked:
+                del self.ticked[key]
+                self.model[path][2] = False
+            else:
+                self.ticked[key] = reference
+                self.model[path][2] = True
+
         def decide(self, decision):
-            if self.selected:
-                self.store.decide([m['path'] for m in self.selected['members']], decision)
-                self.reload()
+            # Ticked rows win when present; otherwise act on the selected photo.
+            keys = set(self.ticked) or ({self.selected['key']} if self.selected else set())
+            if not keys:return
+            paths = [m['path'] for g in self.groups if g['key'] in keys for m in g['members']]
+            if decision == 'delete':
+                self.delete_files(paths)
+                return
+            if decision == 'removed':
+                if self.ticked:
+                    self.ticked.clear()
+                    self.page = 0
+                    self.reload()
+                elif self.selected:
+                    self.store.decide([m['path'] for m in self.selected['members']], 'removed')
+                    key = self.selected['key']
+                    self.ticked.clear()
+                    self.reload(select_key=self.next_visible_key(key))
+                return
+            self.store.decide(paths, decision)
+            if self.ticked:
+                self.ticked.clear()
+                self.page = 0
+            self.reload(select_key=self.next_visible_key(next(iter(keys))))
+
+        def next_visible_key(self, key):
+            """Keep reviewing position after a row leaves the current filter."""
+            keys = [g['key'] for g in self.groups]
+            if key not in keys:return keys[0] if keys else None
+            index = keys.index(key)
+            return keys[index] if index + 1 < len(keys) else None
+
+        def delete_files(self, paths):
+            """Delete the chosen photos from the archive: Trash by default, permanently when confirmed."""
+            root = config.destination.resolve()
+            targets = []
+            for rel in paths:
+                path = (root/rel).resolve()
+                if not path.is_relative_to(root) or not path.is_file():
+                    self.details.set_text(f'Skipping missing or out-of-archive file: {rel}')
+                    continue
+                targets.append(path)
+            if not targets:
+                return
+            self.store.threshold(self.threshold.get_value())
+            message = (f'Delete {len(targets)} file(s) from the archive?\n\n'
+                       'OK moves them to Trash (recoverable).\n'
+                       'Cancel offers a permanent delete; Close aborts.')
+            dialog = Gtk.MessageDialog(transient_for=self.window, modal=True,
+                                       message_type=Gtk.MessageType.QUESTION,
+                                       buttons=Gtk.ButtonsType.NONE, text=message)
+            dialog.add_button('Close', Gtk.ResponseType.CANCEL)
+            dialog.add_button('Delete permanently', Gtk.ResponseType.NO)
+            dialog.add_button('Move to Trash', Gtk.ResponseType.OK)
+            response = dialog.run()
+            dialog.destroy()
+            if response == Gtk.ResponseType.CANCEL:
+                return
+            permanent = response == Gtk.ResponseType.NO
+            failed = []
+            for path in targets:
+                try:
+                    if permanent:
+                        path.unlink()
+                    else:
+                        Gio.File.new_for_path(str(path)).trash()
+                except GLib.Error as error:
+                    failed.append(f'{path.name}: {error.message}')
+                except OSError as error:
+                    failed.append(f'{path.name}: {error}')
+            # Reconcile the index so deleted files leave every view and their thumbs go too.
+            try:
+                scan(config, self.store)
+            except Exception:
+                pass
+            self.ticked.clear()
+            self.page = 0
+            self.reload()
+            if failed:
+                self.details.set_text('Some files could not be deleted:\n' + '\n'.join(failed[:10]))
+            else:
+                self.progress.set_text('Delete permanently' if permanent else 'Moved to Trash')
 
         def open_original(self, *_):
             if not self.selected or self.members.get_active() < 0:return

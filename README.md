@@ -202,12 +202,13 @@ The review window includes:
 - Thumbnail previews and per-file sharpness scores, sorted from lowest upwards.
 - Adjustable **Flag scores below** threshold (an initial heuristic of 100, not a universal cutoff).
 - Candidates, All photos, Flagged, and Scan errors filters, with paginated results.
-- **Mark keep**, **Flag for review**, and **Reset decision**. These save labels only.
+- **Mark keep**, **Flag for review**, **Hide from list**, **Reset decision**. These save labels only.
+- **Delete files…** removes the ticked photos (or the selected one) from the archive: **Move to Trash** by default (recoverable), or **Delete permanently** if you confirm that option.
 - Matching RAW/JPEG files grouped by directory and filename stem; labels apply to the pair.
 - **Open original** to inspect the selected file in your desktop viewer.
 - Scan progress and cancellation. Partial results are saved and reused next time.
 
-**Photo Review never moves, modifies, or deletes archive photos.** It has no rejection-folder or deletion action. The importer's separately configured removal of verified SD-card originals is unchanged.
+**Photo Review never moves, modifies, or deletes archive photos on its own.** Scanning, filtering, and label decisions are read-only with respect to your files. The only action that changes photos is the explicit **Delete files…** button, which you invoke per selection and confirm in a dialog (Trash by default). Deletions are permanent operating-system operations: there is no in-app undo for **Delete permanently**, and trashed files can still be restored from your desktop Trash. The importer's separately configured removal of verified SD-card originals is unchanged.
 
 ### How blur screening works
 

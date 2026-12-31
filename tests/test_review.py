@@ -70,6 +70,27 @@ class ReviewTests(unittest.TestCase):
         self.store.decide(['day/DSC1.ARW','day/DSC1.JPG'],'flagged')
         self.assertEqual(len(grouped(self.store.rows(),0,'flagged')),1)
 
+    def test_removed_decision_hides_from_every_filter(self):
+        self.store.put('day/DSC1.ARW','a',10,None);self.store.put('day/DSC1.JPG','b',20,None)
+        self.store.put('other/DSC1.JPG','c',30,None)
+        self.store.decide(['day/DSC1.ARW','day/DSC1.JPG'],'removed')
+        for mode in ('candidates','all','flagged','errors'):
+            keys=[g['key'] for g in grouped(self.store.rows(),100,mode)]
+            self.assertNotIn('day/DSC1',keys)
+        self.store.decide(['day/DSC1.ARW','day/DSC1.JPG'],'unreviewed')
+        self.assertEqual(len(grouped(self.store.rows(),100,'candidates')),2)
+
+    def test_deleted_files_leave_the_index_after_a_full_scan(self):
+        self.store.put('day/DSC1.JPG','a',10,None)
+        self.store.decide(['day/DSC1.JPG'],'removed')
+        self.assertEqual(grouped(self.store.rows(),100,'all'),[])
+        self.assertEqual(grouped(self.store.rows(),100,'flagged'),[])
+        # A rescan reconciles: the file is gone from disk, so the index row disappears.
+        self.path.unlink()
+        result=scan(self.config,self.store)
+        self.assertEqual(result['total'],0)
+        self.assertEqual(self.store.rows(),[])
+
     def test_threshold_persists(self):
         self.store.threshold(42)
         self.assertEqual(ReviewStore(self.store.root).threshold(),42)

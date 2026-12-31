@@ -119,7 +119,7 @@ class ReviewStore:
             con.executemany('UPDATE photos SET present=1 WHERE path=?', [(p,) for p in seen])
 
     def decide(self, paths, decision):
-        if decision not in {'unreviewed', 'keep', 'flagged'}:
+        if decision not in {'unreviewed', 'keep', 'flagged', 'removed'}:
             raise ValueError('Invalid review decision')
         with self.connect() as con:
             con.executemany('UPDATE photos SET decision=? WHERE path=?', [(decision, p) for p in paths])
@@ -145,6 +145,8 @@ def grouped(rows, threshold, mode='candidates'):
         scores = [m['score'] for m in members if m['score'] is not None]
         score = min(scores) if scores else None
         decisions = {m['decision'] for m in members}
+        if decisions == {'removed'}:
+            continue
         decision = 'keep' if decisions == {'keep'} else ('flagged' if 'flagged' in decisions else 'unreviewed')
         candidate = score is not None and score < threshold and decision != 'keep'
         if mode == 'candidates' and not candidate:
