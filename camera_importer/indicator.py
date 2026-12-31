@@ -5,6 +5,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from .importer import Config
 from .progress import Progress, presentation, status_path
 
 SERVICE = 'camera-card-importer.service'
@@ -71,6 +72,11 @@ def run_indicator(config, config_path):
         def __init__(self, app):
             self.app = app
             self.path = status_path(config)
+            # The staging importer (iPhone/MacBook SMB drops) uses its own config
+            # and therefore its own status file; watch both sources.
+            staging_config_path = config_path.resolve().parent / 'iphone-staging.json'
+            self.staging_path = status_path(Config.load(staging_config_path)) \
+                if staging_config_path.is_file() else None
             self.pool = ThreadPoolExecutor(max_workers=2)
             self.busy = False
             self.querying = False
@@ -204,6 +210,11 @@ def run_indicator(config, config_path):
 
         def refresh(self):
             data = Progress.read(self.path)
+            staging = Progress.read(self.staging_path) if self.staging_path else {}
+            # Show the busiest import: prefer the card feed, but surface the
+            # staging feed while it is actively running.
+            if staging.get('state') in {'running', 'scanning'}:
+                data = staging
             view = presentation(data, self.active, not self.automatic)
             self.indicator.set_label(view['label'], '100%')
             self.title.set_label(view['title'])
