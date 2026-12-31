@@ -23,7 +23,7 @@ from .progress import Progress, status_path
 
 ALGORITHM = 'laplacian-768-v1'
 DEFAULT_THRESHOLD = 100.0
-REVIEW_EXTENSIONS = ('.jpg', '.jpeg', '.arw', '.tif', '.tiff')
+REVIEW_EXTENSIONS = ('.jpg', '.jpeg', '.arw', '.tif', '.tiff', '.heic', '.heif', '.png')
 
 
 def review_directory(config):

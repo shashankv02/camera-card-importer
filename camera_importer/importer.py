@@ -14,7 +14,14 @@ from pathlib import Path
 
 from PIL import Image
 
-SUPPORTED = {".jpg", ".jpeg", ".arw", ".tif", ".tiff"}
+try:
+    import pillow_heif
+    pillow_heif.register_heif_opener()
+    HEIF_AVAILABLE = True
+except ImportError:
+    HEIF_AVAILABLE = False
+
+SUPPORTED = {".jpg", ".jpeg", ".arw", ".tif", ".tiff", ".heic", ".heif", ".png"}
 
 
 @dataclass(frozen=True)
