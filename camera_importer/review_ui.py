@@ -197,7 +197,10 @@ def run_review(config):
                 target = Gtk.TreePath.new_first()
             if target is not None:
                 self.tree.get_selection().select_path(target)
-                self.tree.scroll_to_point(target)
+                try:
+                    self.tree.scroll_to_point(target, 0.0)
+                except TypeError:
+                    pass
             else:
                 self.members.remove_all()
                 self.details.set_text('No matching photos. Scan the archive, change the filter, or adjust the threshold.')
