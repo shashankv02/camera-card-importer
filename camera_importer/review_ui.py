@@ -181,9 +181,16 @@ class ReviewWindow:
             it = self.model.iter_next(it)
         return None
 
-    def _restore_scroll(self, value):
-        if hasattr(self, 'adjustment') and not self.closed:
+    def _restore_scroll(self, value, attempts=3):
+        # model.clear() collapses the adjustment asynchronously; GTK may re-layout
+        # after our first restore, so re-assert the position over a few frames.
+        if not hasattr(self, 'adjustment') or self.closed:
+            return False
+        current = self.adjustment.get_value()
+        if abs(current - value) > 0.5:
             self.adjustment.set_value(value)
+        if attempts > 1:
+            GLib.timeout_add(16, lambda: self._restore_scroll(value, attempts - 1))
         return False
 
     def reload(self, select_key=None):
@@ -227,13 +234,11 @@ class ReviewWindow:
             target = Gtk.TreePath.new_first()
         if target is not None:
             self.tree.get_selection().select_path(target)
-            # Restore the scroll position the user had before the rebuild.
-            # model.clear() collapses the adjustment asynchronously, so set
-            # it again once the layout settles.
-            if hasattr(self, 'adjustment'):
-                self.adjustment.set_value(scroll_value)
-                GLib.idle_add(self._restore_scroll, scroll_value)
-        else:
+        # Restore the scroll position the user had before the rebuild, on every
+        # path: model.clear() collapses the adjustment asynchronously, so the
+        # restore is re-asserted over a few frames.
+        GLib.idle_add(self._restore_scroll, scroll_value)
+        if target is None:
             self.members.remove_all()
             self.details.set_text('No matching photos. Scan the archive, change the filter, or adjust the threshold.')
 

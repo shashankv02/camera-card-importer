@@ -17,6 +17,15 @@ try:
 except (ImportError, ValueError):
     HAVE_GTK = False
 
+if HAVE_GTK:
+    # One registered GApplication per process: registering several in a single
+    # test run collides on the D-Bus object path and aborts.
+    _shared_app = Gtk.Application(application_id='test.photo.review.shared', flags=0)
+    try:
+        _shared_app.register(None)
+    except Exception:
+        pass
+
 from camera_importer.importer import Config  # noqa: E402
 from camera_importer import review_ui  # noqa: E402
 from camera_importer.review import ReviewStore, scan  # noqa: E402
@@ -31,9 +40,7 @@ class ReviewWindowTests(unittest.TestCase):
         self.archive = self.root / 'archive'
         self.archive.mkdir()
         self.config = Config('TEST', self.archive, reserve_bytes=0)
-        self.app = Gtk.Application(application_id='test.photo.review', flags=0)
-        self.app.connect('startup', lambda app: None)
-        self.app.emit('startup')
+        self.app = _shared_app
         self.window = review_ui.ReviewWindow(self.app, self.config)
 
     def tearDown(self):
@@ -42,12 +49,26 @@ class ReviewWindowTests(unittest.TestCase):
     def seed(self, count=5):
         """Populate the store and reload the window list."""
         from PIL import Image
+        import random
+        rng = random.Random(42)
+        import numpy as np
         for i in range(count):
-            img = Image.new('RGB', (8, 8), 'white')
+            # Nearly-uniform images score near zero on the Laplacian-variance
+            # sharpness metric, so they pass the Candidates filter (score <
+            # threshold) at any reasonable threshold.
+            rng = np.random.default_rng(42 + i)
+            arr = np.full((96, 96, 3), 128, dtype=np.uint8)
+            arr[rng.integers(0, 96, 4), rng.integers(0, 96, 4)] = 0
+            img = Image.fromarray(arr, 'RGB')
             exif = Image.Exif()
             exif[34665] = {36867: '2024:01:%02d 10:00:00' % (i + 1)}
             img.save(self.archive / f'DSC{i:04d}.JPG', exif=exif)
         scan(self.config, self.window.store)
+        # The window opens on the Candidates filter (score < threshold) and
+        # reload() reads the threshold from the spin button, which is capped at
+        # 10000. Raise the button past every seeded photo's sharpness score so
+        # all rows are visible.
+        self.window.threshold.set_value(10000)
         self.window.reload()
 
     def ticked_count(self):
@@ -116,6 +137,45 @@ class ReviewWindowTests(unittest.TestCase):
         model, it = self.window.tree.get_selection().get_selected()
         self.assertIsNotNone(it)
         self.assertEqual(model.get_path(it).get_indices()[0], 3)
+
+    def test_scroll_position_survives_keep_and_delete(self):
+        # Regression guard: the list must not jump to the top when rows are removed.
+        self.seed(40)
+        adjustment = self.window.adjustment
+        adjustment.set_value(200)
+        while Gtk.events_pending():
+            Gtk.main_iteration()
+        if adjustment.get_value() == 0:
+            self.skipTest('list too short to scroll in headless GTK')
+
+        keep = next(b for b in self._all_buttons() if b.get_label() == 'Keep photo')
+        keep.emit('clicked')
+        for _ in range(10):
+            while Gtk.events_pending():
+                Gtk.main_iteration()
+        self.assertGreaterEqual(adjustment.get_value(), 100,
+                                'scroll jumped to top after Keep photo')
+
+        # Delete path: tick a row, delete it, scroll must survive the rebuild.
+        adjustment.set_value(200)
+        self.window.toggle_all_visible()
+        self.window.state.clear()
+        cell = self.window.tree.get_column(0).get_cells()[0]
+        cell.emit('toggled', '5')
+        while Gtk.events_pending():
+            Gtk.main_iteration()
+        # Invoke the delete decision without the confirmation dialog by calling
+        # the store directly, then reload — this is what the button triggers.
+        key = self.window.model[Gtk.TreePath.from_string('5')][6]
+        member_paths = [m['path'] for g in self.window.groups if g['key'] == key
+                        for m in g['members']]
+        self.window.store.decide(member_paths, 'removed')
+        self.window.reload()
+        for _ in range(10):
+            while Gtk.events_pending():
+                Gtk.main_iteration()
+        self.assertGreaterEqual(adjustment.get_value(), 100,
+                                'scroll jumped to top after delete')
 
     def test_filter_change_clears_ticks(self):
         self.seed(5)
