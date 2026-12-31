@@ -178,11 +178,13 @@ def same_file(path: Path, expected: str) -> bool:
     return digest(path) == expected
 
 
-def transfer(source: Path, day: dt.date, config: Config) -> Path:
+def transfer(source: Path, day: dt.date, config: Config, progress=None) -> Path:
+    progress = progress or (lambda phase: None)
     destination = config.destination.resolve()
     folder = destination / str(day.year) / day.isoformat()
     durable_directory(folder)
     before = signature(source)
+    progress('Checking original')
     source_hash = digest(source)
     target = folder / source.name
     if target.exists() or target.is_symlink():
@@ -194,6 +196,7 @@ def transfer(source: Path, day: dt.date, config: Config) -> Path:
     else:
         if shutil.disk_usage(destination).free < before[2] + config.reserve_bytes:
             raise RuntimeError("Insufficient free space including configured reserve")
+        progress('Copying photo')
         fd, name = tempfile.mkstemp(prefix=".import-", dir=folder)
         temporary = Path(name)
         try:
@@ -201,6 +204,7 @@ def transfer(source: Path, day: dt.date, config: Config) -> Path:
                 shutil.copyfileobj(input_file, output, 4 * 1024 * 1024)
                 output.flush()
                 os.fsync(output.fileno())
+            progress('Verifying copy')
             if digest(temporary) != source_hash:
                 raise RuntimeError("Copy verification failed; original retained")
             shutil.copystat(source, temporary)
@@ -211,6 +215,7 @@ def transfer(source: Path, day: dt.date, config: Config) -> Path:
             sync_directory(folder)
         finally:
             temporary.unlink(missing_ok=True)
+    progress('Verifying saved photo')
     if not same_file(target, source_hash):
         raise RuntimeError("Destination verification failed; original retained")
     # Also flush reused destinations before allowing source deletion.
@@ -222,6 +227,7 @@ def transfer(source: Path, day: dt.date, config: Config) -> Path:
     record(destination, {"action": "verified", "source": str(source),
                          "destination": str(target), "sha256": source_hash})
     if config.remove_originals:
+        progress('Removing verified original')
         source.unlink()
         sync_directory(source.parent)
         record(destination, {"action": "removed-original", "source": str(source),

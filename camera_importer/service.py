@@ -50,3 +50,41 @@ def install_service(config: Path, interval: int, enable: bool):
     if enable:
         subprocess.run(["systemctl", "--user", "enable", "--now", "camera-card-importer.timer"], check=True)
     print("User timer installed" + (" and enabled." if enable else "; not enabled by this command."))
+
+
+def indicator_unit_text(config: Path, python: str | None = None):
+    command = f'{quote(python or sys.executable)} -m camera_importer indicator --config {quote(str(config))}'
+    return f'''[Unit]
+Description=Camera importer desktop indicator
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart={command}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
+'''
+
+
+def install_indicator(config: Path, enable: bool):
+    config = config.resolve(strict=True)
+    units = Path.home()/'.config/systemd/user'
+    units.mkdir(parents=True, exist_ok=True)
+    (units/'camera-card-importer-indicator.service').write_text(indicator_unit_text(config))
+    applications = Path.home()/'.local/share/applications'
+    applications.mkdir(parents=True, exist_ok=True)
+    # Desktop Exec has percent expansion, but no systemd-style dollar expansion.
+    command = f'{quote(sys.executable)} -m camera_importer indicator --config {quote(str(config))}'.replace('$$', '$')
+    (applications/'io.github.camera_card_importer.Indicator.desktop').write_text(
+        '[Desktop Entry]\nType=Application\nName=Camera Card Importer\n'
+        'Comment=Monitor camera imports and control automatic transfers\n'
+        f'Exec={command}\nIcon=camera-photo\nTerminal=false\nCategories=Graphics;Photography;\n')
+    subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True)
+    if enable:
+        subprocess.run(['systemctl', '--user', 'enable', '--now',
+                        'camera-card-importer-indicator.service'], check=True)
+    print('Desktop indicator installed' + (' and started.' if enable else '.'))

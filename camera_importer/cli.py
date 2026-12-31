@@ -5,17 +5,23 @@ import json
 import os
 import subprocess
 import sys
+import signal
 from pathlib import Path
 
 from .importer import (Config, capture_date, durable_directory, find_card, photos,
                        record, source_directory, transfer)
 
+from .progress import Progress, status_path
+
 DEFAULT_CONFIG = Path.home() / ".config/camera-card-importer/config.json"
 
 
-def import_card(config: Config, execute: bool) -> int:
+def import_card(config: Config, execute: bool, progress=None) -> int:
+    progress = progress or Progress()
     card = find_card(config.card_uuid)
     if card is None:
+        if execute:
+            progress.update(state='waiting', current_file='', phase='', error='')
         print("Configured card is not mounted; nothing to import.", flush=True)
         return 0
     source = source_directory(card, config)
@@ -42,25 +48,35 @@ def import_card(config: Config, execute: bool) -> int:
             print("An import into this destination is already running.", flush=True)
             return 0
         paths = list(photos(source, config.extensions))
+        if not paths:
+            if progress.data.get('state') not in {'complete', 'review'}:
+                progress.update(state='up-to-date', total=0, done=0, skipped=0, current_file='', phase='', error='')
+            return 0
+        progress.update(state='running', total=len(paths), done=0, skipped=0,
+                        current_file='', phase='Starting', error='', pid=os.getpid())
         print(f"Importing {len(paths)} photos into {config.destination}", flush=True)
         done = skipped = 0
         for path in paths:
+            progress.update(current_file=path.name, phase='Reading capture date')
             try:
                 day = capture_date(path)
             except Exception as error:
                 skipped += 1
+                progress.update(skipped=skipped)
                 record(config.destination, {"action": "skipped", "source": str(path),
                                             "reason": str(error)})
                 print(f"LEFT ON CARD: {path}: {error}", flush=True)
                 continue
             try:
-                target = transfer(path, day, config)
+                target = transfer(path, day, config, progress=lambda phase: progress.update(phase=phase))
             except Exception as error:
                 record(config.destination, {"action": "error", "source": str(path),
                                             "reason": str(error)})
                 raise
             done += 1
+            progress.update(done=done)
             print(f"[{done}/{len(paths)}] Verified: {target}", flush=True)
+        progress.finish('review' if skipped else 'complete')
         print(f"Complete: {done} verified, {skipped} left for review.", flush=True)
         return 2 if skipped else 0
 
@@ -75,15 +91,36 @@ def main(argv=None) -> int:
     install.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     install.add_argument("--interval", type=int, default=30, help="Seconds between card checks (minimum 10)")
     install.add_argument("--enable", action="store_true", help="Enable and start automatic imports now")
+    indicator = commands.add_parser("indicator", help="Show desktop progress and controls")
+    indicator.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    install.add_argument("--indicator", action="store_true", help="Install the desktop indicator too")
     args = parser.parse_args(argv)
+    progress = None
     try:
         config = Config.load(args.config)
         if args.command == "run":
-            return import_card(config, args.execute)
+            if args.execute:
+                progress = Progress(status_path(config))
+                def interrupted(signum, frame):
+                    raise KeyboardInterrupt
+                signal.signal(signal.SIGTERM, interrupted)
+            return import_card(config, args.execute, progress)
+        if args.command == "indicator":
+            from .indicator import run_indicator
+            return run_indicator(config, args.config)
         from .service import install_service
         install_service(args.config, args.interval, args.enable)
+        if args.indicator:
+            from .service import install_indicator
+            install_indicator(args.config, args.enable)
         return 0
+    except KeyboardInterrupt:
+        if progress:
+            progress.update(state='interrupted', phase='Stopped', current_file='')
+        return 130
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        if progress:
+            progress.finish('error', error=str(error))
         print(f"Error: {error}", file=sys.stderr, flush=True)
         return 1
 

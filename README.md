@@ -29,11 +29,11 @@ JPEG, Sony ARW, and TIFF metadata are supported. The default extensions are JPEG
 From a checkout of this repository:
 
 ```bash
-python3 -m venv ~/.local/share/camera-card-importer/venv
-~/.local/share/camera-card-importer/venv/bin/python -m pip install .
+python3 -m venv --system-site-packages ~/.local/share/camera-card-importer/venv
+~/.local/share/camera-card-importer/venv/bin/python -m pip install -e .
 ```
 
-On Ubuntu, if `venv` is unavailable, install `python3-venv` first. Keep the virtual environment at this path: the automatic service records its Python executable. The repository checkout is not needed at runtime after installation.
+On Ubuntu, if `venv` is unavailable, install `python3-venv` first. Keep the virtual environment at this path: the automatic service records its Python executable. This is an editable installation: the service and indicator use this Git checkout directly. Keep the checkout at its installed path. There is only one maintained copy of the application code; settings live separately in your configuration file.
 
 ## Configure your card
 
@@ -146,3 +146,48 @@ Tests use temporary directories and synthetic image metadata, covering verificat
 ## Upgrading or uninstalling
 
 Stop the timer and service before upgrading the installed package, then re-enable the timer. To remove the automatic routine, disable it, stop the service, remove `~/.config/systemd/user/camera-card-importer.service` and `camera-card-importer.timer`, and run `systemctl --user daemon-reload`. Your archive and configuration are not removed.
+
+
+## Ubuntu top-bar indicator
+
+The optional desktop frontend shows a camera icon and the current percentage in the top bar. Its menu includes **Show progress**, **Import now**, **Pause imports / Resume automatic imports**, and **Open archive**. The progress window shows verified photo counts, the current filename, and whether the worker is copying, verifying, or removing a verified original. Progress is measured by processed photo count, not bytes or estimated time. Completion, review, and error notifications use the desktop notification system.
+
+Install the desktop bindings on Ubuntu:
+
+```bash
+sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1
+```
+
+The virtual environment must use `--system-site-packages` as shown above so it can access Ubuntu's GTK bindings. The Ubuntu AppIndicators GNOME extension must be enabled (it is included with the standard Ubuntu desktop).
+
+Install and start both the import routine and the indicator:
+
+```bash
+~/.local/share/camera-card-importer/venv/bin/camera-card-importer install-service --indicator --enable
+```
+
+The indicator starts with your graphical session. You can also launch **Camera Card Importer** from Ubuntu's application launcher, or run:
+
+```bash
+~/.local/share/camera-card-importer/venv/bin/camera-card-importer indicator
+```
+
+**Pause imports** disables automatic checks and stops the current worker. Verified photos remain saved; interrupted transfers can be resumed safely. **Import now** runs once without changing whether automatic checks are enabled. **Resume automatic imports** enables the timer and starts a pass immediately. **Hide indicator** closes only the UI and leaves importing unchanged. Closing the progress window returns to the top-bar icon.
+
+The indicator's service is `camera-card-importer-indicator.service`. Worker and UI communicate through atomic, user-local JSON snapshots under `~/.local/state/camera-card-importer/` (or `$XDG_STATE_HOME`). No photo data is sent to a server. The UI uses the same config and installed package as the worker. One configured timer and indicator are supported per user.
+
+The optional binding can also be supplied in `~/.local/share/camera-card-importer/typelibs/` when the matching Ubuntu shared library is already installed. Normal installations should prefer the distribution package above.
+
+### Update the single Git-backed installation
+
+Pause the timer and worker and stop the indicator before changing code:
+
+```bash
+systemctl --user disable --now camera-card-importer.timer
+systemctl --user stop camera-card-importer.service camera-card-importer-indicator.service
+git pull --ff-only
+~/.local/share/camera-card-importer/venv/bin/python -m pip install -e .
+~/.local/share/camera-card-importer/venv/bin/camera-card-importer install-service --indicator --enable
+```
+
+Run `git pull` and `pip install -e .` from your original checkout. Personal card UUIDs, archive locations, photos and logs belong outside the repository. When migrating from another importer, disable its timer and stop its worker first; do not run two independently configured importers against the same card.
