@@ -99,6 +99,8 @@ def main(argv=None) -> int:
     run = commands.add_parser("run", help="Preview, or explicitly execute an import")
     run.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     run.add_argument("--execute", action="store_true", help="Copy and optionally remove originals per config")
+    backup = commands.add_parser("backup", help="Mirror the archive to the configured USB backup drive")
+    backup.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     install = commands.add_parser("install-service", help="Install a systemd user timer")
     install.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     install.add_argument("--interval", type=int, default=30, help="Seconds between card checks (minimum 10)")
@@ -120,19 +122,23 @@ def main(argv=None) -> int:
                 def interrupted(signum, frame):
                     raise KeyboardInterrupt
                 signal.signal(signal.SIGTERM, interrupted)
-            result = import_card(config, args.execute, progress)
-            if args.execute and result in (0, 2):
-                # Local USB backup is a free rider: run it after a successful
-                # import, but never let it fail the import itself.
-                from .backup import backup_archive, find_backup_mount
-                mount = find_backup_mount(config.backup_uuid or "")
-                if mount is not None:
-                    outcome = backup_archive(config.destination, mount)
-                    record(config.destination, {"action": "usb-backup", **outcome})
-                    print(f"USB backup: {outcome['state']}"
-                          + (f" ({outcome.get('reason', '')})" if outcome.get('reason') else ""),
-                          flush=True)
-            return result
+            return import_card(config, args.execute, progress)
+        if args.command == "backup":
+            # Standalone USB backup; scheduled by its own timer, never part of
+            # an import, so a full or interrupted drive cannot stall importing.
+            from .backup import backup_archive, find_backup_mount
+            mount = find_backup_mount(config.backup_uuid or "")
+            if mount is None:
+                print("Backup drive is not mounted; nothing to back up.", flush=True)
+                return 0
+            outcome = backup_archive(config.destination, mount)
+            record(config.destination, {"action": "usb-backup", **outcome})
+            print(f"USB backup: {outcome['state']}"
+                  + (f" ({outcome.get('reason', '')})" if outcome.get('reason') else ""),
+                  flush=True)
+            # A skipped backup (drive absent/full) is expected, not a failure;
+            # only a genuine rsync error should exit non-zero.
+            return 0 if outcome['state'] in {'complete', 'skipped'} else 2
         if args.command == "review":
             from .review_ui import run_review
             return run_review(config)
