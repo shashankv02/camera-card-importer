@@ -1,8 +1,10 @@
 """Local USB backup of the photo archive, run after successful imports.
 
 The backup is a mirror: files removed from the archive are removed from the
-drive too. It only runs when the drive is mounted, so an absent drive never
-blocks or fails an import.
+drive too. The target drive is identified by its filesystem UUID
+(`backup_uuid` in the config), so a differently-named or differently-shaped
+USB stick is never backed up by mistake. When the configured drive is not
+mounted, the backup is skipped and the import is unaffected.
 """
 from __future__ import annotations
 
@@ -11,24 +13,26 @@ import subprocess
 from pathlib import Path
 
 
-def find_backup_mount() -> Path | None:
-    """Return the mount point of the backup USB drive, or None if absent."""
+def find_backup_mount(uuid: str) -> Path | None:
+    """Return the mount point of the drive with this filesystem UUID, or None.
+
+    Matches the UUID exactly; never falls back to name-based guessing, so an
+    arbitrary USB drive can never be targeted by accident.
+    """
+    if not uuid:
+        return None
     result = subprocess.run(
-        ["findmnt", "-tn", "vfat,exfat,ntfs", "-o", "TARGET"],
+        ["findmnt", "-S", f"UUID={uuid}", "-o", "TARGET"],
         capture_output=True, text=True, check=False,
     )
     for target in result.stdout.splitlines():
         target = target.strip()
-        if not target:
-            continue
-        path = Path(target)
-        # Ignore the system's own vfat mounts (e.g. /boot/efi).
-        if path.name.upper().startswith(("USB", "BACKUP", "ARCHIVE")):
-            return path
+        if target and target != "TARGET":
+            return Path(target)
     return None
 
 
-def backup_archive(source: Path, mount: Path, log=None) -> dict:
+def backup_archive(source: Path, mount: Path) -> dict:
     """Mirror `source` into `mount/CameraArchive`. Returns a result dict.
 
     Never raises for an absent drive — the caller treats that as 'skipped'.

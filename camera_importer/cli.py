@@ -125,7 +125,7 @@ def main(argv=None) -> int:
                 # Local USB backup is a free rider: run it after a successful
                 # import, but never let it fail the import itself.
                 from .backup import backup_archive, find_backup_mount
-                mount = find_backup_mount()
+                mount = find_backup_mount(config.backup_uuid or "")
                 if mount is not None:
                     outcome = backup_archive(config.destination, mount)
                     record(config.destination, {"action": "usb-backup", **outcome})

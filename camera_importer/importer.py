@@ -33,6 +33,7 @@ class Config:
     remove_originals: bool = False
     reserve_bytes: int = 1024**3
     source_path: str | None = None
+    backup_uuid: str | None = None
 
     @classmethod
     def load(cls, path: Path) -> Config:
@@ -68,8 +69,14 @@ class Config:
         reserve = data.get("reserve_bytes", 1024**3)
         if type(reserve) is not int or reserve < 0:
             raise ValueError("reserve_bytes must be a nonnegative integer")
+        backup_uuid = data.get("backup_uuid")
+        if backup_uuid is not None:
+            if not isinstance(backup_uuid, str) or not backup_uuid.strip():
+                raise ValueError("backup_uuid must be a non-empty string or absent")
+            backup_uuid = backup_uuid.strip()
         return cls(data["card_uuid"].strip(), destination, subdir,
-                   tuple(e.lower() for e in extensions), remove, reserve, source_path)
+                   tuple(e.lower() for e in extensions), remove, reserve, source_path,
+                   backup_uuid)
 
 
 def find_card(uuid: str) -> Path | None:
