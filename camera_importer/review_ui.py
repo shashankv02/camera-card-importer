@@ -63,14 +63,12 @@ def run_review(config):
                 tools.pack_start(widget, False, False, 0)
             self.tick_all = Gtk.Button(label='Tick visible')
             self.tick_all.connect('clicked', lambda *_: self.set_visible_checked(set(self.ticked.keys()) | self.visible_keys()))
-            self.tick_all.set_tooltip_text('Tick every photo on the current page; then use Mark keep / Flag / Remove on all of them at once')
+            self.tick_all.set_tooltip_text('Tick every photo on the current page, then use Mark keep or Delete files… on all of them at once')
             tools.pack_start(self.tick_all, False, False, 0)
             outer.pack_start(tools, False, False, 0)
             actions = Gtk.Box(spacing=8)
             self.action_buttons = []
-            for title, decision in (('Mark keep', 'keep'), ('Flag for review', 'flagged'),
-                                    ('Hide from list', 'removed'), ('Delete files…', 'delete'),
-                                    ('Reset decision', 'unreviewed')):
+            for title, decision in (('Mark keep', 'keep'), ('Delete files…', 'delete')):
                 button = Gtk.Button(label=title)
                 button.connect('clicked', lambda widget, value=decision: self.decide(value))
                 actions.pack_start(button, False, False, 0); self.action_buttons.append(button)
@@ -145,14 +143,23 @@ def run_review(config):
 
         def visible_keys(self):
             """Keys of every row on the current page."""
-            return {self.model[it][6] for it in self.model if self.model[it][6]}
+            keys = set()
+            it = self.model.get_iter_first()
+            while it is not None:
+                key = self.model[it][6]
+                if key:
+                    keys.add(key)
+                it = self.model.iter_next(it)
+            return keys
 
         def set_visible_checked(self, keys):
             """Tick rows without rebuilding the list, so scroll position is kept."""
             self.suppress = True
-            for row in self.ticked.values():
-                if isinstance(row, Gtk.TreeRowReference) and row.get_path():
-                    row.set_value(2, False)
+            # Clear any existing ticks by walking the model, not via TreeRowReference.
+            it = self.model.get_iter_first()
+            while it is not None:
+                self.model[it][2] = False
+                it = self.model.iter_next(it)
             self.ticked = {}
             for key in keys:
                 path = self.key_path(key)
@@ -240,6 +247,8 @@ def run_review(config):
             self.details.set_text(f"{member['path']}\nSharpness score: {score} • {member['decision']}\nLabels apply to all files in this RAW/JPEG pair.{suffix}")
 
         def toggled(self, cell, path):
+            # The GI override may hand us a string path; TreeRowReference needs a TreePath.
+            path = Gtk.TreePath(path) if not isinstance(path, Gtk.TreePath) else path
             key = self.model[path][6]
             reference = Gtk.TreeRowReference.new(self.model, path)
             if key in self.ticked:
@@ -295,8 +304,7 @@ def run_review(config):
                 return
             self.store.threshold(self.threshold.get_value())
             message = (f'Delete {len(targets)} file(s) from the archive?\n\n'
-                       'OK moves them to Trash (recoverable).\n'
-                       'Cancel offers a permanent delete; Close aborts.')
+                       '"Move to Trash" is recoverable; "Delete permanently" is not.')
             dialog = Gtk.MessageDialog(transient_for=self.window, modal=True,
                                        message_type=Gtk.MessageType.QUESTION,
                                        buttons=Gtk.ButtonsType.NONE, text=message)
