@@ -120,7 +120,19 @@ def main(argv=None) -> int:
                 def interrupted(signum, frame):
                     raise KeyboardInterrupt
                 signal.signal(signal.SIGTERM, interrupted)
-            return import_card(config, args.execute, progress)
+            result = import_card(config, args.execute, progress)
+            if args.execute and result in (0, 2):
+                # Local USB backup is a free rider: run it after a successful
+                # import, but never let it fail the import itself.
+                from .backup import backup_archive, find_backup_mount
+                mount = find_backup_mount()
+                if mount is not None:
+                    outcome = backup_archive(config.destination, mount)
+                    record(config.destination, {"action": "usb-backup", **outcome})
+                    print(f"USB backup: {outcome['state']}"
+                          + (f" ({outcome.get('reason', '')})" if outcome.get('reason') else ""),
+                          flush=True)
+            return result
         if args.command == "review":
             from .review_ui import run_review
             return run_review(config)
