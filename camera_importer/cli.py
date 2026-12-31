@@ -82,6 +82,9 @@ def import_card(config: Config, execute: bool, progress=None) -> int:
 
 
 def main(argv=None) -> int:
+    # A `python -m` process is named __main__ by GTK, which leaks into WM_CLASS,
+    # the dock, and tooltips. The GUI entry points set the program name through
+    # GLib once their bindings are imported; nothing to do for headless commands.
     parser = argparse.ArgumentParser(description="Verified camera-card imports for Linux")
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="Preview, or explicitly execute an import")

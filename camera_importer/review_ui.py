@@ -15,6 +15,10 @@ def run_review(config):
     except (ImportError, ValueError) as error:
         raise RuntimeError('Photo Review needs Ubuntu GTK bindings and a --system-site-packages environment') from error
 
+    # Without this, a `python -m` process names itself __main__ in the dock and tooltips.
+    GLib.set_prgname('camera-card-importer')
+    GLib.set_application_name('Camera Card Importer')
+
     class ReviewWindow:
         PAGE = 75
         def __init__(self, app):
@@ -85,7 +89,7 @@ def run_review(config):
             check.connect('toggled', self.toggled)
             self.tree.append_column(Gtk.TreeViewColumn('✓', check, active=2))
             self.tree.append_column(Gtk.TreeViewColumn('', Gtk.CellRendererPixbuf(), pixbuf=0))
-            for index, title in ((1, 'Photo / pair'), (2, 'Score'), (3, 'Decision')):
+            for index, title in ((3, 'Photo / pair'), (4, 'Score'), (5, 'Decision')):
                 cell = Gtk.CellRendererText()
                 if index == 1:
                     cell.set_property('ellipsize', 3)
@@ -179,6 +183,9 @@ def run_review(config):
                     except GLib.Error:pass
                 name = Path(group['key']).name
                 if len(group['members']) > 1:name += f" ({len(group['members'])} files)"
+                # Show the date folder too, since the archive groups by capture date.
+                folder = Path(group['key']).parent.name
+                if folder and folder != name:name = f"{folder}/{name}"
                 row = [pixbuf,name,False,'—' if group['score'] is None else f"{group['score']:.1f}",group['decision'],'',group['key']]
                 path = self.model.append(row)
                 if self.ticked.get(group['key']):
