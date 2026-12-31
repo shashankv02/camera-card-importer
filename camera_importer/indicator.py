@@ -40,6 +40,11 @@ def run_indicator(config, config_path):
         os.environ['GI_TYPELIB_PATH'] = str(local) + (':' + os.environ['GI_TYPELIB_PATH'] if os.environ.get('GI_TYPELIB_PATH') else '')
     try:
         import gi
+        # WM_CLASS (used by the dock and tooltips) is snapshotted when GTK is first
+        # imported, so the program name must be set before that import.
+        gi.require_version('GLib', '2.0')
+        from gi.repository import GLib
+        GLib.set_prgname('camera-card-importer')
         gi.require_version('Gtk', '3.0')
         try:
             gi.require_version('AyatanaAppIndicator3', '0.1')
@@ -47,13 +52,11 @@ def run_indicator(config, config_path):
         except ValueError:
             gi.require_version('AppIndicator3', '0.1')
             from gi.repository import AppIndicator3 as AppIndicator
-        from gi.repository import Gtk, Gio, GLib
+        from gi.repository import Gtk, Gio
     except (ImportError, ValueError) as error:
         raise RuntimeError('Indicator needs python3-gi, gir1.2-gtk-3.0 and '
                            'gir1.2-ayatanaappindicator3-0.1. Use a venv with --system-site-packages.') from error
 
-    # Without this, a `python -m` process names itself __main__.py in the top bar.
-    GLib.set_prgname('camera-card-importer')
     GLib.set_application_name('Camera Card Importer')
     try:
         Gtk.Window.set_default_icon_name('camera-app')

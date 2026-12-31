@@ -10,13 +10,16 @@ from .progress import Progress
 def run_review(config):
     try:
         import gi
+        # WM_CLASS (used by the dock and tooltips) is snapshotted when GTK is first
+        # imported, so the program name must be set before that import.
+        gi.require_version('GLib', '2.0')
+        from gi.repository import GLib
+        GLib.set_prgname('camera-card-importer')
         gi.require_version('Gtk', '3.0')
-        from gi.repository import Gtk, Gio, GLib, GdkPixbuf
+        from gi.repository import Gtk, Gio, GdkPixbuf
     except (ImportError, ValueError) as error:
         raise RuntimeError('Photo Review needs Ubuntu GTK bindings and a --system-site-packages environment') from error
 
-    # Without this, a `python -m` process names itself __main__ in the dock and tooltips.
-    GLib.set_prgname('camera-card-importer')
     GLib.set_application_name('Camera Card Importer')
 
     class ReviewWindow:
