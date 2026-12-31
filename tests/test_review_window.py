@@ -2,22 +2,26 @@
 
 These drive the real ReviewWindow (no GTK main loop needed for the pure-logic
 paths) to catch wiring bugs that pure ReviewState tests cannot see — for
-example the tick-all set being cleared in place.
+example the tick-all set being cleared in place. Skipped when GTK bindings
+are unavailable (e.g. CI without python3-gi).
 """
 import tempfile
 import unittest
 from pathlib import Path
 
-import gi
-gi.require_version('Gtk', '3.0')
-from gi.repository import Gtk  # noqa: E402
+try:
+    import gi
+    gi.require_version('Gtk', '3.0')
+    from gi.repository import Gtk  # noqa: E402
+    HAVE_GTK = True
+except (ImportError, ValueError):
+    HAVE_GTK = False
 
 from camera_importer.importer import Config  # noqa: E402
 from camera_importer import review_ui  # noqa: E402
 from camera_importer.review import ReviewStore, scan  # noqa: E402
-from camera_importer.review_ui import ReviewWindow  # noqa: E402
 
-
+@unittest.skipUnless(HAVE_GTK, 'GTK bindings (python3-gi) not available')
 class ReviewWindowTests(unittest.TestCase):
     def setUp(self):
         review_ui._import_gtk()
@@ -30,7 +34,7 @@ class ReviewWindowTests(unittest.TestCase):
         self.app = Gtk.Application(application_id='test.photo.review', flags=0)
         self.app.connect('startup', lambda app: None)
         self.app.emit('startup')
-        self.window = ReviewWindow(self.app, self.config)
+        self.window = review_ui.ReviewWindow(self.app, self.config)
 
     def tearDown(self):
         self.window.pool.shutdown(wait=False, cancel_futures=True)
