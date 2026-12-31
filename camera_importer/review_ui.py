@@ -44,8 +44,6 @@ def run_review(config):
             self.window.connect('delete-event', self.close)
             outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
             self.window.add(outer)
-            note = Gtk.Label(label='Review • Photos stay untouched until you press Delete files… (default moves them to Trash). Tick photos to act on many at once.', xalign=0)
-            outer.pack_start(note, False, False, 0)
             tools = Gtk.Box(spacing=10)
             self.scan_button = Gtk.Button(label='Scan archive')
             self.scan_button.connect('clicked', self.start_scan)
@@ -66,16 +64,6 @@ def run_review(config):
             self.tick_all.set_tooltip_text('Tick or untick every photo on the current page')
             tools.pack_start(self.tick_all, False, False, 0)
             outer.pack_start(tools, False, False, 0)
-            actions = Gtk.Box(spacing=8)
-            self.action_buttons = []
-            for title, decision in (('Mark keep', 'keep'), ('Delete files…', 'delete')):
-                button = Gtk.Button(label=title)
-                button.connect('clicked', lambda widget, value=decision: self.decide(value))
-                actions.pack_start(button, False, False, 0); self.action_buttons.append(button)
-            self.open_button = Gtk.Button(label='Open original')
-            self.open_button.connect('clicked', self.open_original)
-            actions.pack_start(self.open_button, False, False, 0)
-            outer.pack_start(actions, False, False, 0)
             self.progress = Gtk.ProgressBar(show_text=True)
             self.progress.set_text('Ready — scan new or changed photos')
             outer.pack_start(self.progress, False, False, 0)
@@ -88,13 +76,10 @@ def run_review(config):
             self.tree = Gtk.TreeView(model=self.model)
             check = Gtk.CellRendererToggle()
             check.connect('toggled', self.toggled)
-            check_col = Gtk.TreeViewColumn('✓', check, active=2)
-            # A click on the header toggles every row on the page, like a select-all checkbox.
-            header_event = Gtk.EventBox()
-            header_event.connect('button-press-event', self.header_clicked)
-            header_event.set_tooltip_text('Click to tick or untick all photos on this page')
-            header_event.add(Gtk.Label(label='✓'))
-            check_col.set_widget(header_event)
+            check_col = Gtk.TreeViewColumn('', check, active=2)
+            # A click on the column title toggles every row, like a select-all checkbox.
+            check_col.set_clickable(True)
+            check_col.connect('clicked', self.header_clicked)
             self.tree.append_column(check_col)
             self.tree.append_column(Gtk.TreeViewColumn('', Gtk.CellRendererPixbuf(), pixbuf=0))
             for index, title in ((3, 'Photo / pair'), (4, 'Score'), (5, 'Decision')):
@@ -122,10 +107,17 @@ def run_review(config):
             self.details = Gtk.Label(xalign=0, wrap=True, selectable=True)
             right.pack_start(self.details, False, False, 0)
             actions = Gtk.Box(spacing=8)
+            self.action_buttons = []
+            for title, decision in (('Keep photo', 'keep'), ('Delete files…', 'delete')):
+                button = Gtk.Button(label=title)
+                button.connect('clicked', lambda widget, value=decision: self.decide(value))
+                actions.pack_start(button, False, False, 0); self.action_buttons.append(button)
+            self.open_button = Gtk.Button(label='Open original')
+            self.open_button.connect('clicked', self.open_original)
+            actions.pack_start(self.open_button, False, False, 0)
             right.pack_end(actions, False, False, 0)
             pane.pack2(right, resize=True, shrink=True)
             pane.set_position(470)
-            outer.pack_end(Gtk.Label(label='Lower scores mean less edge detail, not proof of a bad photo. Intentional blur and smooth scenes need judgment.', xalign=0, wrap=True), False, False, 0)
             self.filter.connect('changed', self.filters_changed)
             self.threshold.connect('value-changed', self.filters_changed)
             GLib.timeout_add(250, self.tick)
@@ -251,7 +243,7 @@ def run_review(config):
                 except GLib.Error:pass
             score = 'unavailable' if member['score'] is None else f"{member['score']:.2f}"
             suffix = '\n'+member['error'] if member['error'] else ''
-            self.details.set_text(f"{member['path']}\nSharpness score: {score} • {member['decision']}\nLabels apply to all files in this RAW/JPEG pair.{suffix}")
+            self.details.set_text(f"{member['path']}\nSharpness score: {score} • {member['decision']}{suffix}")
 
         def toggled(self, cell, path):
             # The GI override may hand us a string path; TreeRowReference needs a TreePath.
@@ -265,11 +257,8 @@ def run_review(config):
                 self.ticked[key] = reference
                 self.model[path][2] = True
 
-        def header_clicked(self, widget, event):
-            if event.button == 1:
-                self.toggle_all_visible()
-                return True
-            return False
+        def header_clicked(self, column):
+            self.toggle_all_visible()
 
         def toggle_all_visible(self, *_):
             """Tick every row on the page, or untick them all if they are already ticked."""
@@ -299,10 +288,11 @@ def run_review(config):
                     self.reload(select_key=self.next_visible_key(key))
                 return
             self.store.decide(paths, decision)
+            # Remember where the user was acting so the list can keep their position.
+            anchor = self.selected['key'] if self.selected else next(iter(keys))
             if self.ticked:
                 self.ticked.clear()
-                self.page = 0
-            self.reload(select_key=self.next_visible_key(next(iter(keys))))
+            self.reload(select_key=self.next_visible_key(anchor))
 
         def next_visible_key(self, key):
             """Keep reviewing position after a row leaves the current filter."""
