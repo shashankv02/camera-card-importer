@@ -1,6 +1,7 @@
 """Optional GTK/AppIndicator desktop frontend. The worker remains independent."""
 import os
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -74,6 +75,7 @@ def run_indicator(config, config_path):
             self.import_item = self.item('Import now', lambda *_: self.command('import'))
             self.pause_item = self.item('Pause imports', lambda *_: self.command('pause' if self.automatic else 'resume'))
             self.item('Open archive', self.open_archive)
+            self.item('Photo Review…', self.open_review)
             self.menu.append(Gtk.SeparatorMenuItem())
             self.item('Hide indicator', lambda *_: app.quit())
             self.menu.show_all()
@@ -122,6 +124,10 @@ def run_indicator(config, config_path):
         def show_window(self, *_):
             self.window.show_all()
             self.window.present()
+
+        def open_review(self, *_):
+            subprocess.Popen([sys.executable, '-m', 'camera_importer', 'review',
+                              '--config', str(config_path.resolve())])
 
         def open_archive(self, *_):
             destination = config.destination if config.destination.exists() else config.destination.parent

@@ -191,3 +191,48 @@ git pull --ff-only
 ```
 
 Run `git pull` and `pip install -e .` from your original checkout. Personal card UUIDs, archive locations, photos and logs belong outside the repository. When migrating from another importer, disable its timer and stop its worker first; do not run two independently configured importers against the same card.
+
+
+## Photo Review: reusable, read-only blur screening
+
+Choose **Photo Review…** from the camera's top-bar menu, then **Scan archive**. The scanner checks the entire configured archive. It analyzes only new or changed photos; unchanged photos reuse their saved scores and review decisions. Scanning is manual in this release, not automatically triggered by imports.
+
+The review window includes:
+
+- Thumbnail previews and per-file sharpness scores, sorted from lowest upwards.
+- Adjustable **Flag scores below** threshold (an initial heuristic of 100, not a universal cutoff).
+- Candidates, All photos, Flagged, and Scan errors filters, with paginated results.
+- **Mark keep**, **Flag for review**, and **Reset decision**. These save labels only.
+- Matching RAW/JPEG files grouped by directory and filename stem; labels apply to the pair.
+- **Open original** to inspect the selected file in your desktop viewer.
+- Scan progress and cancellation. Partial results are saved and reused next time.
+
+**Photo Review never moves, modifies, or deletes archive photos.** It has no rejection-folder or deletion action. The importer's separately configured removal of verified SD-card originals is unchanged.
+
+### How blur screening works
+
+Pillow decodes an image/preview, corrects orientation, and downsizes it. NumPy computes the variance of a signed four-neighbour Laplacian on grayscale pixels normalized to a maximum 768-pixel edge. Low scores indicate less edge detail. Sony ARW files use ExifTool's embedded `JpgFromRaw` JPEG, falling back to `PreviewImage`; this evaluates the camera's preview rendering rather than demosaicing the RAW sensor data. JPEG and TIFF are read directly. Files that cannot be decoded appear under Scan errors, not as blurry candidates.
+
+Install RAW preview support on Ubuntu if needed:
+
+```bash
+sudo apt install libimage-exiftool-perl
+```
+
+Intentional background blur, smooth subjects, low contrast, noise, sharpening, JPEG compression, and preview resolution affect scores. This is a lightweight screening heuristic, not subject/eye-focus detection or an automatic quality judgment. The normalized preview cannot replace inspecting the original at full resolution. See the [Laplacian operator explanation](https://docs.opencv.org/5.0/tutorials/imgproc/imgtrans/laplace_operator/laplace_operator.html) and [ExifTool documentation](https://exiftool.sourceforge.net/exiftool_pod.html) for the underlying operations. Tune the threshold to your photos and review candidates yourself. Similar-shot/burst ranking is not implemented; RAW/JPEG pairing uses filename stems, not visual similarity.
+
+Scores, cached previews, the threshold, and decisions are kept in a local SQLite database under the archive's `~/.local/state/camera-card-importer/.../photo-review/` directory (or `$XDG_STATE_HOME`). Nothing is uploaded. Changed file size/timestamps/identity or a changed scoring algorithm invalidate that file's cache and reset its review decision. Successful full scans hide missing files from results; cancelled scans preserve the previous index. Errors are retried on later scans. New previews can leave older cache images behind; cache files are separate from your photos.
+
+For a scan without the window:
+
+```bash
+~/.local/share/camera-card-importer/venv/bin/camera-card-importer review-scan
+```
+
+Open the review window directly:
+
+```bash
+~/.local/share/camera-card-importer/venv/bin/camera-card-importer review
+```
+
+Both commands accept `--config /path/to/config.json`. A lock prevents overlapping scans for the same archive. A window opened during a command-line scan displays its progress; stop that external scan with Ctrl+C in its terminal. GUI-started scans can be stopped with **Stop scan**. Review can run independently of the SD card; it scans your hard-drive archive.

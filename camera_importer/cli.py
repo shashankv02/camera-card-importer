@@ -94,6 +94,10 @@ def main(argv=None) -> int:
     indicator = commands.add_parser("indicator", help="Show desktop progress and controls")
     indicator.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     install.add_argument("--indicator", action="store_true", help="Install the desktop indicator too")
+    review = commands.add_parser("review", help="Open the read-only photo review window")
+    review.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    scan_parser = commands.add_parser("review-scan", help="Score new or changed archive photos without altering them")
+    scan_parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     args = parser.parse_args(argv)
     progress = None
     try:
@@ -105,6 +109,18 @@ def main(argv=None) -> int:
                     raise KeyboardInterrupt
                 signal.signal(signal.SIGTERM, interrupted)
             return import_card(config, args.execute, progress)
+        if args.command == "review":
+            from .review_ui import run_review
+            return run_review(config)
+        if args.command == "review-scan":
+            import threading
+            from .review import scan
+            cancel = threading.Event()
+            signal.signal(signal.SIGTERM, lambda *_: cancel.set())
+            signal.signal(signal.SIGINT, lambda *_: cancel.set())
+            result = scan(config, cancel=cancel)
+            print(json.dumps(result, indent=2))
+            return 130 if result['state'] == 'cancelled' else (2 if result['errors'] else 0)
         if args.command == "indicator":
             from .indicator import run_indicator
             return run_indicator(config, args.config)
