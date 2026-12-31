@@ -212,6 +212,22 @@ class ReviewWindow:
             GLib.timeout_add(16, lambda: self._restore_scroll(anchor_path, value, attempts - 1))
         return False
 
+    def _restore_selection(self, anchor_path, attempts=6):
+        # Selecting a path can scroll the tree; re-assert the scroll anchor
+        # after the selection settles so the view does not jump to the top.
+        if self.closed or not hasattr(self, 'adjustment'):
+            return False
+        if anchor_path is not None:
+            try:
+                top = self.tree.get_visible_range()[0]
+            except Exception:
+                top = None
+            if top is not None and anchor_path.get_indices() and top.get_indices()[0] != anchor_path.get_indices()[0]:
+                self.tree.scroll_to_cell(anchor_path, None, False, 0.0, 0.0)
+        if attempts > 1:
+            GLib.timeout_add(16, lambda: self._restore_selection(anchor_path, attempts - 1))
+        return False
+
     def reload(self, select_key=None):
         # Rows whose files were removed outside the app (or by Delete) must not linger.
         self.store.drop_missing(self.config.destination)
@@ -253,9 +269,11 @@ class ReviewWindow:
         if select_key:
             target = self.key_path(select_key)
         if target is None and len(self.model):
-            target = Gtk.TreePath.new_first()
+            target = anchor_path if anchor_path is not None else Gtk.TreePath.new_first()
         if target is not None:
             self.tree.get_selection().select_path(target)
+            # Selecting can scroll the view; re-assert the anchor afterwards.
+            GLib.idle_add(self._restore_selection, anchor_path)
         # Restore the scroll position the user had before the rebuild, on every
         # path: model.clear() collapses the adjustment asynchronously, so the
         # restore is re-asserted over a few frames.
