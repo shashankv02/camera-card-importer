@@ -11,6 +11,8 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -198,48 +200,66 @@ def scan(config, store=None, cancel=None, update=None):
         data = {'state': 'running', 'total': len(paths), 'processed': 0, 'analyzed': 0,
                 'cached': 0, 'errors': 0, 'current_file': ''}
         seen = []
+        # Decode, EXIF extraction and NumPy scoring release the GIL in their C
+        # layers, so worker threads give real parallelism despite the GIL.
+        workers = min(16, max(1, (os.cpu_count() or 2)))
+        lock = threading.Lock()
+
+        def analyze(path):
+            if cancel is not None and cancel.is_set():
+                return None
+            rel = str(path.relative_to(archive))
+            try:
+                before = signature(path)
+                fingerprint = json.dumps(before)
+                old = store.get(rel)
+                if (old and old['fingerprint'] == fingerprint and old['algorithm'] == ALGORITHM
+                        and not old['error'] and old['thumbnail'] and (store.root/old['thumbnail']).is_file()):
+                    result = 'cached'
+                else:
+                    image = preview(path)
+                    score = sharpness(image)
+                    if signature(path) != before:
+                        raise RuntimeError('Photo changed during scan; retry later')
+                    name = hashlib.sha256((rel+fingerprint+ALGORITHM).encode()).hexdigest()+'.jpg'
+                    thumbs = store.root/'thumbnails';thumbs.mkdir(exist_ok=True,mode=0o700)
+                    fd, temporary = tempfile.mkstemp(prefix='.thumb-', dir=thumbs)
+                    try:
+                        with os.fdopen(fd, 'wb') as output:
+                            image.save(output, format='JPEG', quality=85)
+                        os.replace(temporary, thumbs/name)
+                    finally:
+                        Path(temporary).unlink(missing_ok=True)
+                    store.put(rel, fingerprint, score, 'thumbnails/'+name)
+                    result = 'analyzed'
+                return rel, result, None
+            except Exception as error:
+                store.put(rel, '', None, None, str(error))
+                return rel, 'error', error
+
+        def record_progress():
+            data['current_file'] = ''
+            status.update(**data); notify(dict(data))
+
         try:
-            for path in paths:
-                if cancel and cancel.is_set():
-                    data['state'] = 'cancelled'
-                    break
-                rel = str(path.relative_to(archive)); seen.append(rel)
-                data['current_file'] = rel
-                try:
-                    before = signature(path)
-                    fingerprint = json.dumps(before)
-                    old = store.get(rel)
-                    if (old and old['fingerprint'] == fingerprint and old['algorithm'] == ALGORITHM
-                            and not old['error'] and old['thumbnail'] and (store.root/old['thumbnail']).is_file()):
-                        data['cached'] += 1
-                    else:
-                        image = preview(path)
-                        score = sharpness(image)
-                        if signature(path) != before:
-                            raise RuntimeError('Photo changed during scan; retry later')
-                        name = hashlib.sha256((rel+fingerprint+ALGORITHM).encode()).hexdigest()+'.jpg'
-                        thumbs = store.root/'thumbnails';thumbs.mkdir(exist_ok=True,mode=0o700)
-                        fd, temporary = tempfile.mkstemp(prefix='.thumb-', dir=thumbs)
-                        try:
-                            with os.fdopen(fd, 'wb') as output:
-                                image.save(output, format='JPEG', quality=85)
-                            os.replace(temporary, thumbs/name)
-                        finally:
-                            Path(temporary).unlink(missing_ok=True)
-                        store.put(rel, fingerprint, score, 'thumbnails/'+name)
-                        data['analyzed'] += 1
-                except Exception as error:
-                    data['errors'] += 1
-                    store.put(rel, '', None, None, str(error))
-                data['processed'] += 1
-                status.update(**data); notify(dict(data))
-            else:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for outcome in pool.map(analyze, paths):
+                    if outcome is None:
+                        continue
+                    rel, result, error = outcome
+                    seen.append(rel)
+                    data['cached' if result == 'cached' else 'analyzed' if result == 'analyzed' else 'errors'] += 1
+                    data['processed'] += 1
+                    if data['processed'] % 25 == 0 or data['processed'] == len(paths):
+                        record_progress()
+            if not (cancel and cancel.is_set()):
                 store.reconcile(seen)
                 data['state'] = 'complete'
+            else:
+                data['state'] = 'cancelled'
         except BaseException:
             data['state'] = 'interrupted'
             status.update(**data)
             raise
-        data['current_file'] = ''
-        status.update(**data); notify(dict(data))
+        record_progress()
         return data
