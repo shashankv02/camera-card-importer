@@ -93,8 +93,13 @@ class ProgressTests(unittest.TestCase):
 
     def test_unit_states(self):
         with patch('camera_importer.indicator.subprocess.run') as run:
-            run.side_effect=[type('R',(),{'stdout':'activating\n'})(),type('R',(),{'stdout':'active\n'})()]
+            run.side_effect=[type('R',(),{'stdout':'activating\n'})(),type('R',(),{'stdout':'active\n'})(),
+                            type('R',(),{'stdout':'inactive\n'})()]
             self.assertEqual(unit_states(),(True,True))
+            # The staging timer alone keeps the indicator active too.
+            run.side_effect=[type('R',(),{'stdout':'inactive\n'})(),type('R',(),{'stdout':'inactive\n'})(),
+                            type('R',(),{'stdout':'active\n'})()]
+            self.assertEqual(unit_states()[0],True)
 
     def test_indicator_uses_graphical_session(self):
         unit=indicator_unit_text(Path('/tmp/config.json'),'/opt/app/bin/python')
