@@ -187,6 +187,8 @@ class ReviewWindow:
         return False
 
     def reload(self, select_key=None):
+        # Rows whose files were removed outside the app (or by Delete) must not linger.
+        self.store.drop_missing(self.config.destination)
         mode = ('candidates', 'all', 'flagged', 'errors')[self.filter.get_active()]
         rows = self.store.rows()
         self.groups = grouped(rows, self.threshold.get_value(), mode)
@@ -340,7 +342,7 @@ class ReviewWindow:
                 failed.append(f'{path.name}: {error}')
         # Reconcile the index so deleted files leave every view and their thumbs go too.
         try:
-            scan(config, self.store)
+            scan(self.config, self.store)
         except Exception:
             pass
         self.state.clear()
@@ -365,7 +367,7 @@ class ReviewWindow:
         self.progress.set_text('Checking archive…')
         def work():
             error=None;result=None
-            try:result=scan(config,self.store,self.cancel,lambda data:setattr(self,'latest',data))
+            try:result=scan(self.config,self.store,self.cancel,lambda data:setattr(self,'latest',data))
             except Exception as exc:error=str(exc)
             GLib.idle_add(self.scan_done,result,error)
         self.pool.submit(work)

@@ -118,6 +118,17 @@ class ReviewStore:
             con.execute('UPDATE photos SET present=0')
             con.executemany('UPDATE photos SET present=1 WHERE path=?', [(p,) for p in seen])
 
+    def drop_missing(self, archive):
+        """Forget index rows whose file no longer exists under the archive (e.g. deleted)."""
+        archive = Path(archive)
+        with self.connect() as con:
+            rows = [row[0] for row in con.execute('SELECT path FROM photos WHERE present=1')]
+        missing = [rel for rel in rows if not (archive/rel).is_file()]
+        if missing:
+            with self.connect() as con:
+                con.executemany('DELETE FROM photos WHERE path=?', [(p,) for p in missing])
+        return len(missing)
+
     def decide(self, paths, decision):
         if decision not in {'unreviewed', 'keep', 'flagged', 'removed'}:
             raise ValueError('Invalid review decision')

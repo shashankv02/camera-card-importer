@@ -80,3 +80,23 @@ class NextVisibleKeyTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class ReviewWindowScopeTests(unittest.TestCase):
+    def test_no_bare_config_references_in_window_methods(self):
+        """Regression guard: ReviewWindow methods must use self.config, never a bare
+        `config` name (which was a closure variable before the class moved to module
+        level and caused repeated NameErrors)."""
+        import ast
+        from camera_importer import review_ui
+        tree = ast.parse(open(review_ui.__file__).read())
+        cls = next(n for n in ast.walk(tree)
+                   if isinstance(n, ast.ClassDef) and n.name == 'ReviewWindow')
+        bad = []
+        for node in ast.walk(cls):
+            if isinstance(node, ast.Name) and node.id == 'config':
+                # Only __init__'s own parameter is legitimate.
+                parent_fn = next((n for n in ast.walk(cls)
+                                 if isinstance(n, ast.FunctionDef) and node in ast.walk(n)), None)
+                if parent_fn is None or parent_fn.name != '__init__':
+                    bad.append(node.lineno)
+        self.assertEqual(bad, [], f'bare config references at lines {bad}')
