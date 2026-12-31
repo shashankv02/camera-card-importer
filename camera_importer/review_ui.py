@@ -30,6 +30,7 @@ class ReviewWindow:
     PAGE = 75
     def __init__(self, app, config):
         self.app = app
+        self.config = config
         self.store = ReviewStore(review_directory(config))
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.cancel = threading.Event()
@@ -302,7 +303,7 @@ class ReviewWindow:
 
     def delete_files(self, paths):
         """Delete the chosen photos from the archive: Trash by default, permanently when confirmed."""
-        root = config.destination.resolve()
+        root = self.config.destination.resolve()
         targets = []
         for rel in paths:
             path = (root/rel).resolve()
@@ -353,8 +354,8 @@ class ReviewWindow:
     def open_original(self, *_):
         if not self.selected or self.members.get_active() < 0:return
         member=self.selected['members'][self.members.get_active()]
-        path=(config.destination/member['path']).resolve()
-        if not path.is_relative_to(config.destination.resolve()):return
+        path=(self.config.destination/member['path']).resolve()
+        if not path.is_relative_to(self.config.destination.resolve()):return
         try:Gio.AppInfo.launch_default_for_uri(path.as_uri(), None)
         except GLib.Error as error:self.details.set_text(str(error))
 
