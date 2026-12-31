@@ -172,6 +172,20 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(self.run_import_with(config,True),0)
         self.assertFalse(self.config.destination.exists())
 
+    def test_no_auto_delete_folder_keeps_original(self):
+        # A 'no_auto_delete' folder under the source is imported but its
+        # originals are preserved, so an rsync mirror stays intact.
+        source=self.root/'staging';(source/'no_auto_delete').mkdir(parents=True)
+        self.photo(source/'no_auto_delete/DSC0001.JPG')
+        self.photo(source/'DSC0002.JPG')
+        config=Config('TEST',self.root/'archive',source_path=str(source),
+                      remove_originals=True,reserve_bytes=0)
+        self.assertEqual(self.run_import_with(config,True),0)
+        self.assertTrue((source/'no_auto_delete/DSC0001.JPG').exists())
+        self.assertFalse((source/'DSC0002.JPG').exists())
+        self.assertTrue((self.root/'archive/2024/2024-02-03/DSC0001.JPG').exists())
+        self.assertTrue((self.root/'archive/2024/2024-02-03/DSC0002.JPG').exists())
+
     def test_source_path_overlapping_destination_refused(self):
         source=self.root/'staging';source.mkdir()
         config=Config('TEST',source,source_path=str(source),reserve_bytes=0)

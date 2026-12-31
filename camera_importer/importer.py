@@ -259,10 +259,29 @@ def transfer(source: Path, day: dt.date, config: Config, progress=None) -> Path:
         raise RuntimeError("Source changed during import; original retained")
     record(destination, {"action": "verified", "source": str(source),
                          "destination": str(target), "sha256": source_hash})
-    if config.remove_originals:
+    if config.remove_originals and not _is_no_auto_delete(source, config.source_path):
         progress('Removing verified original')
         source.unlink()
         sync_directory(source.parent)
         record(destination, {"action": "removed-original", "source": str(source),
                              "destination": str(target)})
     return target
+
+
+def _is_no_auto_delete(source: Path, source_path: str | None) -> bool:
+    """True when the source lives under a 'no_auto_delete' folder in the source tree.
+
+    Lets a staging folder (e.g. an rsync mirror of someone else's photos) be
+    imported without the importer deleting the originals, so the mirror stays
+    intact for incremental re-pulls.
+    """
+    if not source_path:
+        return False
+    try:
+        root = Path(source_path).resolve()
+        source = Path(source).resolve()
+    except OSError:
+        return False
+    if not source.is_relative_to(root):
+        return False
+    return any(part == "no_auto_delete" for part in source.relative_to(root).parts)
