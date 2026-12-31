@@ -62,8 +62,8 @@ def run_review(config):
                            Gtk.Label(label='Flag scores below:'), self.threshold):
                 tools.pack_start(widget, False, False, 0)
             self.tick_all = Gtk.Button(label='Tick visible')
-            self.tick_all.connect('clicked', lambda *_: self.set_visible_checked(set(self.ticked.keys()) | self.visible_keys()))
-            self.tick_all.set_tooltip_text('Tick every photo on the current page, then use Mark keep or Delete files… on all of them at once')
+            self.tick_all.connect('clicked', self.toggle_all_visible)
+            self.tick_all.set_tooltip_text('Tick or untick every photo on the current page')
             tools.pack_start(self.tick_all, False, False, 0)
             outer.pack_start(tools, False, False, 0)
             actions = Gtk.Box(spacing=8)
@@ -88,7 +88,14 @@ def run_review(config):
             self.tree = Gtk.TreeView(model=self.model)
             check = Gtk.CellRendererToggle()
             check.connect('toggled', self.toggled)
-            self.tree.append_column(Gtk.TreeViewColumn('✓', check, active=2))
+            check_col = Gtk.TreeViewColumn('✓', check, active=2)
+            # A click on the header toggles every row on the page, like a select-all checkbox.
+            header_event = Gtk.EventBox()
+            header_event.connect('button-press-event', self.header_clicked)
+            header_event.set_tooltip_text('Click to tick or untick all photos on this page')
+            header_event.add(Gtk.Label(label='✓'))
+            check_col.set_widget(header_event)
+            self.tree.append_column(check_col)
             self.tree.append_column(Gtk.TreeViewColumn('', Gtk.CellRendererPixbuf(), pixbuf=0))
             for index, title in ((3, 'Photo / pair'), (4, 'Score'), (5, 'Decision')):
                 cell = Gtk.CellRendererText()
@@ -257,6 +264,20 @@ def run_review(config):
             else:
                 self.ticked[key] = reference
                 self.model[path][2] = True
+
+        def header_clicked(self, widget, event):
+            if event.button == 1:
+                self.toggle_all_visible()
+                return True
+            return False
+
+        def toggle_all_visible(self, *_):
+            """Tick every row on the page, or untick them all if they are already ticked."""
+            keys = self.visible_keys()
+            if keys and keys <= set(self.ticked):
+                self.set_visible_checked(set())
+            else:
+                self.set_visible_checked(set(self.ticked) | keys)
 
         def decide(self, decision):
             # Ticked rows win when present; otherwise act on the selected photo.
