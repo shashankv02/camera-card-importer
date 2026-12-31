@@ -82,7 +82,7 @@ def install_indicator(config: Path, enable: bool):
     (applications/'io.github.camera_card_importer.Indicator.desktop').write_text(
         '[Desktop Entry]\nType=Application\nName=Camera Card Importer\n'
         'Comment=Monitor camera imports and control automatic transfers\n'
-        f'Exec={command}\nIcon=camera-photo\nTerminal=false\nCategories=Graphics;Photography;\n')
+        f'Exec={command}\nIcon=camera-app\nTerminal=false\nCategories=Graphics;Photography;\n')
     subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True)
     if enable:
         subprocess.run(['systemctl', '--user', 'enable', '--now',

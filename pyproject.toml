@@ -19,3 +19,6 @@ camera-card-importer = "camera_importer.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["camera_importer*"]
+
+[tool.setuptools.package-data]
+camera_importer = ["data/*.svg"]

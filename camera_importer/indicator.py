@@ -52,6 +52,18 @@ def run_indicator(config, config_path):
         raise RuntimeError('Indicator needs python3-gi, gir1.2-gtk-3.0 and '
                            'gir1.2-ayatanaappindicator3-0.1. Use a venv with --system-site-packages.') from error
 
+    # Without this, a `python -m` process names itself __main__.py in the top bar.
+    GLib.set_prgname('camera-card-importer')
+    GLib.set_application_name('Camera Card Importer')
+    try:
+        Gtk.Window.set_default_icon_name('camera-app')
+    except Exception:
+        pass
+
+    # A bundled icon keeps the top-bar entry recognisable on any theme.
+    icon_file = Path(__file__).parent/'data'/'camera-card-importer.svg'
+    icon = str(icon_file) if icon_file.is_file() else 'camera-app-symbolic'
+
     class Indicator:
         def __init__(self, app):
             self.app = app
@@ -63,7 +75,7 @@ def run_indicator(config, config_path):
             self.automatic = True
             self.seen_finished = Progress.read(self.path).get('finished_at')
             self.indicator = AppIndicator.Indicator.new(
-                'camera-card-importer', 'camera-photo-symbolic', AppIndicator.IndicatorCategory.HARDWARE)
+                'camera-card-importer', icon, AppIndicator.IndicatorCategory.HARDWARE)
             self.indicator.set_title('Camera Card Importer')
             self.indicator.set_status(AppIndicator.IndicatorStatus.ACTIVE)
             self.menu = Gtk.Menu()
@@ -139,7 +151,7 @@ def run_indicator(config, config_path):
         def notify(self, title, body):
             notification = Gio.Notification.new(title)
             notification.set_body(body)
-            notification.set_icon(Gio.ThemedIcon.new('camera-photo-symbolic'))
+            notification.set_icon('camera-app-symbolic')
             notification.set_default_action('app.show-progress')
             self.app.send_notification('import-status', notification)
 
