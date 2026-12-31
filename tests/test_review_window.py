@@ -53,13 +53,10 @@ class ReviewWindowTests(unittest.TestCase):
         rng = random.Random(42)
         import numpy as np
         for i in range(count):
-            # Nearly-uniform images score near zero on the Laplacian-variance
-            # sharpness metric, so they pass the Candidates filter (score <
-            # threshold) at any reasonable threshold.
-            rng = np.random.default_rng(42 + i)
-            arr = np.full((96, 96, 3), 128, dtype=np.uint8)
-            arr[rng.integers(0, 96, 4), rng.integers(0, 96, 4)] = 0
-            img = Image.fromarray(arr, 'RGB')
+            # Uniform images score ~0 on the Laplacian-variance sharpness
+            # metric, so they pass the Candidates filter (score < threshold)
+            # at any threshold, including the spin button's 10000 cap.
+            img = Image.new('RGB', (96, 96), 'white')
             exif = Image.Exif()
             exif[34665] = {36867: '2024:01:%02d 10:00:00' % (i + 1)}
             img.save(self.archive / f'DSC{i:04d}.JPG', exif=exif)

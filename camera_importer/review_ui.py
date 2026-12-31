@@ -181,16 +181,35 @@ class ReviewWindow:
             it = self.model.iter_next(it)
         return None
 
-    def _restore_scroll(self, value, attempts=3):
-        # model.clear() collapses the adjustment asynchronously; GTK may re-layout
-        # after our first restore, so re-assert the position over a few frames.
-        if not hasattr(self, 'adjustment') or self.closed:
+    def _first_visible_path(self):
+        """Path of the top visible row, or None. Used to anchor scroll position."""
+        try:
+            first, _last = self.tree.get_visible_range()
+        except Exception:
+            return None
+        return first
+
+    def _restore_scroll(self, anchor_path, value, attempts=6):
+        # model.clear() collapses the adjustment asynchronously and GTK may
+        # re-layout after our first restore, so re-assert over several frames.
+        # Two anchors: the pixel offset, and the top visible row (robust when
+        # the row count changes, e.g. after Keep/Delete removes rows).
+        if self.closed or not hasattr(self, 'adjustment'):
             return False
         current = self.adjustment.get_value()
         if abs(current - value) > 0.5:
             self.adjustment.set_value(value)
+            while Gtk.events_pending():
+                Gtk.main_iteration()
+        if anchor_path is not None:
+            try:
+                top = self.tree.get_visible_range()[0]
+            except Exception:
+                top = None
+            if top is not None and anchor_path.get_indices() and top.get_indices()[0] != anchor_path.get_indices()[0]:
+                self.tree.scroll_to_cell(anchor_path, None, False, 0.0, 0.0)
         if attempts > 1:
-            GLib.timeout_add(16, lambda: self._restore_scroll(value, attempts - 1))
+            GLib.timeout_add(16, lambda: self._restore_scroll(anchor_path, value, attempts - 1))
         return False
 
     def reload(self, select_key=None):
@@ -201,8 +220,11 @@ class ReviewWindow:
         self.groups = grouped(rows, self.threshold.get_value(), mode)
         pages = max(1, (len(self.groups)+self.PAGE-1)//self.PAGE)
         self.page = max(0, min(self.page, pages-1))
-        # Keep the scroll position across the list rebuild.
+        # Keep the scroll position across the list rebuild, anchored to the top
+        # visible row so it survives row removal (Keep/Delete) as well as the
+        # asynchronous adjustment collapse from model.clear().
         scroll_value = self.adjustment.get_value() if hasattr(self, 'adjustment') else 0.0
+        anchor_path = self._first_visible_path()
         self.suppress = True
         self.state.clear()
         self.model.clear(); self.selected = None; self.picture.clear()
@@ -237,7 +259,7 @@ class ReviewWindow:
         # Restore the scroll position the user had before the rebuild, on every
         # path: model.clear() collapses the adjustment asynchronously, so the
         # restore is re-asserted over a few frames.
-        GLib.idle_add(self._restore_scroll, scroll_value)
+        GLib.idle_add(self._restore_scroll, anchor_path, scroll_value)
         if target is None:
             self.members.remove_all()
             self.details.set_text('No matching photos. Scan the archive, change the filter, or adjust the threshold.')
