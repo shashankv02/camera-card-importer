@@ -164,7 +164,10 @@ def run_indicator(config, config_path):
         def notify(self, title, body):
             notification = Gio.Notification.new(title)
             notification.set_body(body)
-            notification.set_icon('camera-app-symbolic')
+            try:
+                notification.set_icon(Gio.Icon.new_for_string('camera-app-symbolic'))
+            except Exception:
+                pass
             notification.set_default_action('app.show-progress')
             self.app.send_notification('import-status', notification)
 
