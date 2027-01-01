@@ -34,6 +34,7 @@ class Config:
     reserve_bytes: int = 1024**3
     source_path: str | None = None
     backup_uuid: str | None = None
+    track_imports: bool = False
 
     @classmethod
     def load(cls, path: Path) -> Config:
@@ -74,9 +75,12 @@ class Config:
             if not isinstance(backup_uuid, str) or not backup_uuid.strip():
                 raise ValueError("backup_uuid must be a non-empty string or absent")
             backup_uuid = backup_uuid.strip()
+        track = data.get("track_imports", False)
+        if type(track) is not bool:
+            raise ValueError("track_imports must be a boolean")
         return cls(data["card_uuid"].strip(), destination, subdir,
                    tuple(e.lower() for e in extensions), remove, reserve, source_path,
-                   backup_uuid)
+                   backup_uuid, track)
 
 
 def find_card(uuid: str) -> Path | None:

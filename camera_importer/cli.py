@@ -8,7 +8,7 @@ import sys
 import signal
 from pathlib import Path
 
-from .importer import (Config, capture_date, durable_directory, find_card, photos,
+from .importer import (Config, capture_date, digest, durable_directory, find_card, photos,
                        record, source_directory, transfer)
 
 from .progress import Progress, status_path
@@ -61,11 +61,23 @@ def import_card(config: Config, execute: bool, progress=None) -> int:
             if progress.data.get('state') not in {'complete', 'review'}:
                 progress.update(state='up-to-date', total=0, done=0, skipped=0, current_file='', phase='', error='')
             return 0
-        progress.update(state='running', total=len(paths), done=0, skipped=0,
-                        current_file='', phase='Starting', error='', pid=os.getpid())
-        print(f"Importing {len(paths)} photos into {config.destination}", flush=True)
-        done = skipped = 0
+        manifest = None
+        if config.track_imports:
+            from .manifest import ImportManifest
+            manifest = ImportManifest(status_path(config).parent / 'import-manifest.sqlite3')
+            manifest.forget_missing(source)
+        pending = []
         for path in paths:
+            if manifest is not None:
+                info = path.lstat()
+                if manifest.seen(path, info.st_size, info.st_mtime_ns, digest(path)):
+                    continue
+            pending.append(path)
+        progress.update(state='running', total=len(pending), done=0, skipped=0,
+                        current_file='', phase='Starting', error='', pid=os.getpid())
+        print(f"Importing {len(pending)} photos into {config.destination}", flush=True)
+        done = skipped = 0
+        for path in pending:
             progress.update(current_file=path.name, phase='Reading capture date')
             try:
                 day = capture_date(path)
@@ -82,9 +94,12 @@ def import_card(config: Config, execute: bool, progress=None) -> int:
                 record(config.destination, {"action": "error", "source": str(path),
                                             "reason": str(error)})
                 raise
+            if manifest is not None:
+                info = path.lstat()
+                manifest.record(path, info.st_size, info.st_mtime_ns, digest(path), str(target))
             done += 1
             progress.update(done=done)
-            print(f"[{done}/{len(paths)}] Verified: {target}", flush=True)
+            print(f"[{done}/{len(pending)}] Verified: {target}", flush=True)
         progress.finish('review' if skipped else 'complete')
         print(f"Complete: {done} verified, {skipped} left for review.", flush=True)
         return 2 if skipped else 0
