@@ -69,7 +69,12 @@ def import_card(config: Config, execute: bool, progress=None) -> int:
         pending = []
         for path in paths:
             if manifest is not None:
-                info = path.lstat()
+                try:
+                    info = path.lstat()
+                except OSError:
+                    # Vanished between listing and inspection (e.g. an SMB drop
+                    # that was already consumed); nothing to import for it.
+                    continue
                 if manifest.seen(path, info.st_size, info.st_mtime_ns, digest(path)):
                     continue
             pending.append(path)
@@ -90,6 +95,15 @@ def import_card(config: Config, execute: bool, progress=None) -> int:
                 continue
             try:
                 target = transfer(path, day, config, progress=lambda phase: progress.update(phase=phase))
+            except FileNotFoundError:
+                # The source vanished mid-import (e.g. an SMB drop consumed by
+                # another process); record it and keep going rather than abort.
+                skipped += 1
+                progress.update(skipped=skipped)
+                record(config.destination, {"action": "skipped", "source": str(path),
+                                            "reason": "source vanished during import"})
+                print(f"LEFT ON CARD: {path}: source vanished during import", flush=True)
+                continue
             except Exception as error:
                 record(config.destination, {"action": "error", "source": str(path),
                                             "reason": str(error)})
